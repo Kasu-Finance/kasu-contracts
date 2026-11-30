@@ -9,6 +9,7 @@ import "../../shared/MockUSDC.sol";
 import "../../../src/locking/KSULockBonus.sol";
 import "../../../src/locking/KSULocking.sol";
 import "../../../src/shared/access/KasuController.sol";
+import "../../shared/MockLendingPoolRegistry.sol";
 
 abstract contract LockingTestUtils is BaseTestUtils {
     ERC20Permit internal _ksu;
@@ -44,7 +45,8 @@ abstract contract LockingTestUtils is BaseTestUtils {
         _kasuController = KasuController(address(kasuControllerProxy));
 
         startHoax(admin);
-        KasuController(address(_kasuController)).initialize(admin, address(0x1));
+        KasuController(address(_kasuController))
+            .initialize(admin, address(0x1), address(new MockLendingPoolRegistry(address(_kasuController))));
 
         TransparentUpgradeableProxy ksuLockingProxy =
             new TransparentUpgradeableProxy(address(new KSULocking(_kasuController)), address(proxyAdmin), "");
@@ -63,6 +65,21 @@ abstract contract LockingTestUtils is BaseTestUtils {
     }
 
     // ###  Helper Functions ###
+
+    /// @dev Deploys a KSULockBonus proxy initialized atomically in the proxy constructor.
+    function _deployKSULockBonus() internal returns (KSULockBonus) {
+        TransparentUpgradeableProxy ksuLockBonusProxy = new TransparentUpgradeableProxy(
+            address(new KSULockBonus()),
+            address(proxyAdmin),
+            abi.encodeCall(KSULockBonus.initialize, (address(_KSULocking), IERC20(address(_ksu))))
+        );
+        return KSULockBonus(address(ksuLockBonusProxy));
+    }
+
+    /// @dev Moves time past the fee warm-up, so that existing locks take part in the next fee emission.
+    function _warmUpLocks() internal {
+        skip(KSULocking(address(_KSULocking)).FEE_WARMUP_PERIOD() + 1 days);
+    }
 
     function _lock(address sender, uint256 amount, uint256 lockPeriod_)
         internal

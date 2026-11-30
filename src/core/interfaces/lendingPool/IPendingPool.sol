@@ -3,6 +3,7 @@ pragma solidity 0.8.23;
 
 import "@openzeppelin/contracts/token/ERC721/extensions/IERC721Enumerable.sol";
 import "../clearing/IClearingSteps.sol";
+import "./IClaimableAssets.sol";
 
 /**
  * @notice Enum where the withdrawal request came from.
@@ -56,7 +57,7 @@ struct ForceWithdrawalInput {
     uint256 sharesToWithdraw;
 }
 
-interface IPendingPool is IERC721Enumerable, IClearingSteps {
+interface IPendingPool is IERC721Enumerable, IClearingSteps, IClaimableAssets {
     /* ========== EXTERNAL VIEW FUNCTIONS ========== */
 
     function totalPendingDepositAmount() external view returns (uint256);

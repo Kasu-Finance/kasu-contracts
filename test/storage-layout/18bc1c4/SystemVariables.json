@@ -1,0 +1,218 @@
+{
+  "storage": [
+    {
+      "astId": 1591,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "__gap",
+      "offset": 0,
+      "slot": "0",
+      "type": "t_array(t_uint256)50_storage"
+    },
+    {
+      "astId": 400,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "_initialEpochStartTimestamp",
+      "offset": 0,
+      "slot": "50",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 403,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "clearingPeriodLength",
+      "offset": 0,
+      "slot": "51",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 406,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "priceUpdateEpoch",
+      "offset": 0,
+      "slot": "52",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 409,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "ksuEpochTokenPrice",
+      "offset": 0,
+      "slot": "53",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 412,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "performanceFee",
+      "offset": 0,
+      "slot": "54",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 416,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "_loyaltyThresholds",
+      "offset": 0,
+      "slot": "55",
+      "type": "t_array(t_uint256)dyn_storage"
+    },
+    {
+      "astId": 419,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "_userCanOnlyDepositToJuniorTrancheWhenHeHasRKSU",
+      "offset": 0,
+      "slot": "56",
+      "type": "t_bool"
+    },
+    {
+      "astId": 422,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "_defaultTrancheInterestChangeEpochDelay",
+      "offset": 0,
+      "slot": "57",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 425,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "_maxTrancheInterestRate",
+      "offset": 0,
+      "slot": "58",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 428,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "_minTrancheCountPerLendingPool",
+      "offset": 0,
+      "slot": "59",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 431,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "_maxTrancheCountPerLendingPool",
+      "offset": 0,
+      "slot": "60",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 434,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "_ecosystemFeeRate",
+      "offset": 0,
+      "slot": "61",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 437,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "_protocolFeeRate",
+      "offset": 0,
+      "slot": "62",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 440,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "_protocolFeeReceiver",
+      "offset": 0,
+      "slot": "63",
+      "type": "t_address"
+    },
+    {
+      "astId": 447,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "_trancheNameIndexes",
+      "offset": 0,
+      "slot": "64",
+      "type": "t_mapping(t_uint256,t_mapping(t_uint256,t_uint256))"
+    },
+    {
+      "astId": 453,
+      "contract": "src/core/SystemVariables.sol:SystemVariables",
+      "label": "_trancheNameInfo",
+      "offset": 0,
+      "slot": "65",
+      "type": "t_mapping(t_uint256,t_struct(TrancheInfo)1203_storage)"
+    }
+  ],
+  "types": {
+    "t_address": {
+      "encoding": "inplace",
+      "label": "address",
+      "numberOfBytes": "20"
+    },
+    "t_array(t_uint256)50_storage": {
+      "encoding": "inplace",
+      "label": "uint256[50]",
+      "numberOfBytes": "1600",
+      "base": "t_uint256"
+    },
+    "t_array(t_uint256)dyn_storage": {
+      "encoding": "dynamic_array",
+      "label": "uint256[]",
+      "numberOfBytes": "32",
+      "base": "t_uint256"
+    },
+    "t_bool": {
+      "encoding": "inplace",
+      "label": "bool",
+      "numberOfBytes": "1"
+    },
+    "t_mapping(t_uint256,t_mapping(t_uint256,t_uint256))": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => mapping(uint256 => uint256))",
+      "numberOfBytes": "32",
+      "value": "t_mapping(t_uint256,t_uint256)"
+    },
+    "t_mapping(t_uint256,t_struct(TrancheInfo)1203_storage)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => struct TrancheInfo)",
+      "numberOfBytes": "32",
+      "value": "t_struct(TrancheInfo)1203_storage"
+    },
+    "t_mapping(t_uint256,t_uint256)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => uint256)",
+      "numberOfBytes": "32",
+      "value": "t_uint256"
+    },
+    "t_string_storage": {
+      "encoding": "bytes",
+      "label": "string",
+      "numberOfBytes": "32"
+    },
+    "t_struct(TrancheInfo)1203_storage": {
+      "encoding": "inplace",
+      "label": "struct TrancheInfo",
+      "numberOfBytes": "64",
+      "members": [
+        {
+          "astId": 1200,
+          "contract": "src/core/SystemVariables.sol:SystemVariables",
+          "label": "trancheName",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_string_storage"
+        },
+        {
+          "astId": 1202,
+          "contract": "src/core/SystemVariables.sol:SystemVariables",
+          "label": "tokenSymbol",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_string_storage"
+        }
+      ]
+    },
+    "t_uint256": {
+      "encoding": "inplace",
+      "label": "uint256",
+      "numberOfBytes": "32"
+    }
+  }
+}

@@ -1,0 +1,545 @@
+{
+  "storage": [
+    {
+      "astId": 10194,
+      "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+      "label": "_lendingPool",
+      "offset": 0,
+      "slot": "0",
+      "type": "t_contract(ILendingPool)9180"
+    },
+    {
+      "astId": 10326,
+      "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+      "label": "isLendingPoolStopped",
+      "offset": 20,
+      "slot": "0",
+      "type": "t_bool"
+    },
+    {
+      "astId": 6925,
+      "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+      "label": "_pendingRequestsPerEpoch",
+      "offset": 0,
+      "slot": "1",
+      "type": "t_mapping(t_uint256,t_struct(PendingRequestsEpoch)6912_storage)"
+    },
+    {
+      "astId": 5911,
+      "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+      "label": "_acceptedRequestsExecutionPerEpoch",
+      "offset": 0,
+      "slot": "2",
+      "type": "t_mapping(t_uint256,t_struct(AcceptedRequestsExecutionEpoch)5898_storage)"
+    },
+    {
+      "astId": 6630,
+      "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+      "label": "_clearingDataPerEpoch",
+      "offset": 0,
+      "slot": "3",
+      "type": "t_mapping(t_uint256,t_struct(ClearingData)8215_storage)"
+    },
+    {
+      "astId": 10421,
+      "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+      "label": "_nextTrancheDepositNFTId",
+      "offset": 0,
+      "slot": "4",
+      "type": "t_mapping(t_address,t_uint256)"
+    },
+    {
+      "astId": 10427,
+      "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+      "label": "_trancheDepositNftDetails",
+      "offset": 0,
+      "slot": "5",
+      "type": "t_mapping(t_uint256,t_struct(DepositNftDetails)9867_storage)"
+    },
+    {
+      "astId": 10438,
+      "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+      "label": "_dNftIdPerUserPerEpochPerTranche",
+      "offset": 0,
+      "slot": "6",
+      "type": "t_mapping(t_address,t_mapping(t_uint256,t_mapping(t_address,t_mapping(t_uint256,t_uint256))))"
+    },
+    {
+      "astId": 10443,
+      "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+      "label": "_nextTrancheWithdrawalNFTId",
+      "offset": 0,
+      "slot": "7",
+      "type": "t_mapping(t_address,t_uint256)"
+    },
+    {
+      "astId": 10449,
+      "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+      "label": "_trancheWithdrawalNftDetails",
+      "offset": 0,
+      "slot": "8",
+      "type": "t_mapping(t_uint256,t_struct(WithdrawalNftDetails)9880_storage)"
+    },
+    {
+      "astId": 10461,
+      "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+      "label": "_wNftIdPerUserPerEpochPerTranchePerPriority",
+      "offset": 0,
+      "slot": "9",
+      "type": "t_mapping(t_address,t_mapping(t_uint256,t_mapping(t_address,t_mapping(t_enum(RequestedFrom)9857,t_uint256))))"
+    },
+    {
+      "astId": 10464,
+      "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+      "label": "totalPendingDepositAmount",
+      "offset": 0,
+      "slot": "10",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 10469,
+      "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+      "label": "_totalEpochPendingDepositAmount",
+      "offset": 0,
+      "slot": "11",
+      "type": "t_mapping(t_uint256,t_uint256)"
+    },
+    {
+      "astId": 10474,
+      "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+      "label": "_fixedTermConfigPerDeposit",
+      "offset": 0,
+      "slot": "12",
+      "type": "t_mapping(t_uint256,t_uint256)"
+    },
+    {
+      "astId": 10481,
+      "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+      "label": "_totalUserTranchePendingDepositAmount",
+      "offset": 0,
+      "slot": "13",
+      "type": "t_mapping(t_address,t_mapping(t_address,t_uint256))"
+    }
+  ],
+  "types": {
+    "t_address": {
+      "encoding": "inplace",
+      "label": "address",
+      "numberOfBytes": "20"
+    },
+    "t_array(t_array(t_array(t_uint256)dyn_storage)dyn_storage)dyn_storage": {
+      "encoding": "dynamic_array",
+      "label": "uint256[][][]",
+      "numberOfBytes": "32",
+      "base": "t_array(t_array(t_uint256)dyn_storage)dyn_storage"
+    },
+    "t_array(t_array(t_uint256)dyn_storage)dyn_storage": {
+      "encoding": "dynamic_array",
+      "label": "uint256[][]",
+      "numberOfBytes": "32",
+      "base": "t_array(t_uint256)dyn_storage"
+    },
+    "t_array(t_uint256)dyn_storage": {
+      "encoding": "dynamic_array",
+      "label": "uint256[]",
+      "numberOfBytes": "32",
+      "base": "t_uint256"
+    },
+    "t_bool": {
+      "encoding": "inplace",
+      "label": "bool",
+      "numberOfBytes": "1"
+    },
+    "t_contract(ILendingPool)9180": {
+      "encoding": "inplace",
+      "label": "contract ILendingPool",
+      "numberOfBytes": "20"
+    },
+    "t_enum(RequestedFrom)9857": {
+      "encoding": "inplace",
+      "label": "enum RequestedFrom",
+      "numberOfBytes": "1"
+    },
+    "t_enum(TaskStatus)8179": {
+      "encoding": "inplace",
+      "label": "enum TaskStatus",
+      "numberOfBytes": "1"
+    },
+    "t_mapping(t_address,t_mapping(t_address,t_uint256))": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => mapping(address => uint256))",
+      "numberOfBytes": "32",
+      "value": "t_mapping(t_address,t_uint256)"
+    },
+    "t_mapping(t_address,t_mapping(t_enum(RequestedFrom)9857,t_uint256))": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => mapping(enum RequestedFrom => uint256))",
+      "numberOfBytes": "32",
+      "value": "t_mapping(t_enum(RequestedFrom)9857,t_uint256)"
+    },
+    "t_mapping(t_address,t_mapping(t_uint256,t_mapping(t_address,t_mapping(t_enum(RequestedFrom)9857,t_uint256))))": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => mapping(uint256 => mapping(address => mapping(enum RequestedFrom => uint256))))",
+      "numberOfBytes": "32",
+      "value": "t_mapping(t_uint256,t_mapping(t_address,t_mapping(t_enum(RequestedFrom)9857,t_uint256)))"
+    },
+    "t_mapping(t_address,t_mapping(t_uint256,t_mapping(t_address,t_mapping(t_uint256,t_uint256))))": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => mapping(uint256 => mapping(address => mapping(uint256 => uint256))))",
+      "numberOfBytes": "32",
+      "value": "t_mapping(t_uint256,t_mapping(t_address,t_mapping(t_uint256,t_uint256)))"
+    },
+    "t_mapping(t_address,t_mapping(t_uint256,t_uint256))": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => mapping(uint256 => uint256))",
+      "numberOfBytes": "32",
+      "value": "t_mapping(t_uint256,t_uint256)"
+    },
+    "t_mapping(t_address,t_uint256)": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => uint256)",
+      "numberOfBytes": "32",
+      "value": "t_uint256"
+    },
+    "t_mapping(t_enum(RequestedFrom)9857,t_uint256)": {
+      "encoding": "mapping",
+      "key": "t_enum(RequestedFrom)9857",
+      "label": "mapping(enum RequestedFrom => uint256)",
+      "numberOfBytes": "32",
+      "value": "t_uint256"
+    },
+    "t_mapping(t_uint256,t_mapping(t_address,t_mapping(t_enum(RequestedFrom)9857,t_uint256)))": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => mapping(address => mapping(enum RequestedFrom => uint256)))",
+      "numberOfBytes": "32",
+      "value": "t_mapping(t_address,t_mapping(t_enum(RequestedFrom)9857,t_uint256))"
+    },
+    "t_mapping(t_uint256,t_mapping(t_address,t_mapping(t_uint256,t_uint256)))": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => mapping(address => mapping(uint256 => uint256)))",
+      "numberOfBytes": "32",
+      "value": "t_mapping(t_address,t_mapping(t_uint256,t_uint256))"
+    },
+    "t_mapping(t_uint256,t_struct(AcceptedRequestsExecutionEpoch)5898_storage)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => struct AcceptedRequestsExecutionEpoch)",
+      "numberOfBytes": "32",
+      "value": "t_struct(AcceptedRequestsExecutionEpoch)5898_storage"
+    },
+    "t_mapping(t_uint256,t_struct(ClearingData)8215_storage)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => struct ClearingData)",
+      "numberOfBytes": "32",
+      "value": "t_struct(ClearingData)8215_storage"
+    },
+    "t_mapping(t_uint256,t_struct(DepositNftDetails)9867_storage)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => struct DepositNftDetails)",
+      "numberOfBytes": "32",
+      "value": "t_struct(DepositNftDetails)9867_storage"
+    },
+    "t_mapping(t_uint256,t_struct(PendingRequestsEpoch)6912_storage)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => struct PendingRequestsEpoch)",
+      "numberOfBytes": "32",
+      "value": "t_struct(PendingRequestsEpoch)6912_storage"
+    },
+    "t_mapping(t_uint256,t_struct(WithdrawalNftDetails)9880_storage)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => struct WithdrawalNftDetails)",
+      "numberOfBytes": "32",
+      "value": "t_struct(WithdrawalNftDetails)9880_storage"
+    },
+    "t_mapping(t_uint256,t_uint256)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => uint256)",
+      "numberOfBytes": "32",
+      "value": "t_uint256"
+    },
+    "t_mapping(t_uint8,t_uint256)": {
+      "encoding": "mapping",
+      "key": "t_uint8",
+      "label": "mapping(uint8 => uint256)",
+      "numberOfBytes": "32",
+      "value": "t_uint256"
+    },
+    "t_struct(AcceptedRequestsExecutionEpoch)5898_storage": {
+      "encoding": "inplace",
+      "label": "struct AcceptedRequestsExecutionEpoch",
+      "numberOfBytes": "96",
+      "members": [
+        {
+          "astId": 5890,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "nextIndexToProcess",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 5893,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "status",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_enum(TaskStatus)8179"
+        },
+        {
+          "astId": 5897,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "acceptedAssetValuePerPriority",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_mapping(t_uint8,t_uint256)"
+        }
+      ]
+    },
+    "t_struct(ClearingData)8215_storage": {
+      "encoding": "inplace",
+      "label": "struct ClearingData",
+      "numberOfBytes": "256",
+      "members": [
+        {
+          "astId": 8201,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "pendingDeposits",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_struct(PendingDeposits)8190_storage"
+        },
+        {
+          "astId": 8204,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "pendingWithdrawals",
+          "offset": 0,
+          "slot": "3",
+          "type": "t_struct(PendingWithdrawals)8197_storage"
+        },
+        {
+          "astId": 8209,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "tranchePriorityDepositsAccepted",
+          "offset": 0,
+          "slot": "5",
+          "type": "t_array(t_array(t_array(t_uint256)dyn_storage)dyn_storage)dyn_storage"
+        },
+        {
+          "astId": 8212,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "acceptedPriorityWithdrawalAmounts",
+          "offset": 0,
+          "slot": "6",
+          "type": "t_array(t_uint256)dyn_storage"
+        },
+        {
+          "astId": 8214,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "totalPendingRequestsToProcess",
+          "offset": 0,
+          "slot": "7",
+          "type": "t_uint256"
+        }
+      ]
+    },
+    "t_struct(DepositNftDetails)9867_storage": {
+      "encoding": "inplace",
+      "label": "struct DepositNftDetails",
+      "numberOfBytes": "64",
+      "members": [
+        {
+          "astId": 9860,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "assetAmount",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 9862,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "tranche",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_address"
+        },
+        {
+          "astId": 9864,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "epochId",
+          "offset": 20,
+          "slot": "1",
+          "type": "t_uint64"
+        },
+        {
+          "astId": 9866,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "priority",
+          "offset": 28,
+          "slot": "1",
+          "type": "t_uint8"
+        }
+      ]
+    },
+    "t_struct(PendingDeposits)8190_storage": {
+      "encoding": "inplace",
+      "label": "struct PendingDeposits",
+      "numberOfBytes": "96",
+      "members": [
+        {
+          "astId": 8182,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "totalDepositAmount",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 8185,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "trancheDepositsAmounts",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_array(t_uint256)dyn_storage"
+        },
+        {
+          "astId": 8189,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "tranchePriorityDepositsAmounts",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_array(t_array(t_uint256)dyn_storage)dyn_storage"
+        }
+      ]
+    },
+    "t_struct(PendingRequestsEpoch)6912_storage": {
+      "encoding": "inplace",
+      "label": "struct PendingRequestsEpoch",
+      "numberOfBytes": "96",
+      "members": [
+        {
+          "astId": 6906,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "tempPriorityTrancheWithdrawalShares",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_array(t_array(t_uint256)dyn_storage)dyn_storage"
+        },
+        {
+          "astId": 6908,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "nextIndexToProcess",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 6911,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "status",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_enum(TaskStatus)8179"
+        }
+      ]
+    },
+    "t_struct(PendingWithdrawals)8197_storage": {
+      "encoding": "inplace",
+      "label": "struct PendingWithdrawals",
+      "numberOfBytes": "64",
+      "members": [
+        {
+          "astId": 8193,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "totalWithdrawalsAmount",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 8196,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "priorityWithdrawalAmounts",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_array(t_uint256)dyn_storage"
+        }
+      ]
+    },
+    "t_struct(WithdrawalNftDetails)9880_storage": {
+      "encoding": "inplace",
+      "label": "struct WithdrawalNftDetails",
+      "numberOfBytes": "64",
+      "members": [
+        {
+          "astId": 9870,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "sharesAmount",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 9872,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "tranche",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_address"
+        },
+        {
+          "astId": 9874,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "epochId",
+          "offset": 20,
+          "slot": "1",
+          "type": "t_uint64"
+        },
+        {
+          "astId": 9876,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "priority",
+          "offset": 28,
+          "slot": "1",
+          "type": "t_uint8"
+        },
+        {
+          "astId": 9879,
+          "contract": "src/core/lendingPool/PendingPool.sol:PendingPool",
+          "label": "requestedFrom",
+          "offset": 29,
+          "slot": "1",
+          "type": "t_enum(RequestedFrom)9857"
+        }
+      ]
+    },
+    "t_uint256": {
+      "encoding": "inplace",
+      "label": "uint256",
+      "numberOfBytes": "32"
+    },
+    "t_uint64": {
+      "encoding": "inplace",
+      "label": "uint64",
+      "numberOfBytes": "8"
+    },
+    "t_uint8": {
+      "encoding": "inplace",
+      "label": "uint8",
+      "numberOfBytes": "1"
+    }
+  }
+}

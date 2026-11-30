@@ -6,6 +6,7 @@
     "scripts": {
         "node:local": "hardhat node --hostname 0.0.0.0",
         "test": "forge test",
+        "test:scripts": "hardhat compile --quiet && TS_NODE_TRANSPILE_ONLY=1 mocha -r ts-node/register test/scripts/*.test.ts",
         "test:coverage": "forge coverage --report lcov",
         "test:coverage:report": "forge coverage --report lcov && genhtml --ignore-errors category lcov.info -o report",
         "test:current": "forge test --mt test_fixedTermDeposit_equalRateDoesNotBurnShares -vv",

@@ -1,0 +1,371 @@
+{
+  "storage": [
+    {
+      "astId": 5043,
+      "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+      "label": "_lendingPoolManager",
+      "offset": 0,
+      "slot": "0",
+      "type": "t_contract(ILendingPoolManager)4490"
+    },
+    {
+      "astId": 5047,
+      "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+      "label": "_clearingCoordinator",
+      "offset": 0,
+      "slot": "1",
+      "type": "t_contract(IClearingCoordinator)2971"
+    },
+    {
+      "astId": 5055,
+      "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+      "label": "_lendingPoolFixedTermDepositConfigurations",
+      "offset": 0,
+      "slot": "2",
+      "type": "t_mapping(t_address,t_mapping(t_uint256,t_struct(FixedTermDepositConfig)3114_storage))"
+    },
+    {
+      "astId": 5060,
+      "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+      "label": "lendingPoolFixedTermDepositConfigCount",
+      "offset": 0,
+      "slot": "3",
+      "type": "t_mapping(t_address,t_uint256)"
+    },
+    {
+      "astId": 5066,
+      "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+      "label": "_lendingPoolWithdrawalConfiguration",
+      "offset": 0,
+      "slot": "4",
+      "type": "t_mapping(t_address,t_struct(LendingPoolWithdrawalConfiguration)3100_storage)"
+    },
+    {
+      "astId": 5072,
+      "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+      "label": "_lendingPoolFixedTermDepositIds",
+      "offset": 0,
+      "slot": "5",
+      "type": "t_mapping(t_address,t_array(t_uint256)dyn_storage)"
+    },
+    {
+      "astId": 5080,
+      "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+      "label": "_lendingPoolFixedTermDepositIdToLock",
+      "offset": 0,
+      "slot": "6",
+      "type": "t_mapping(t_address,t_mapping(t_uint256,t_struct(UserLendingPoolFixedTermDeposit)3127_storage))"
+    },
+    {
+      "astId": 5085,
+      "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+      "label": "_lendingPoolFixedTermDepositNextId",
+      "offset": 0,
+      "slot": "7",
+      "type": "t_mapping(t_address,t_uint256)"
+    },
+    {
+      "astId": 5094,
+      "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+      "label": "fixedTermDepositsAllowlist",
+      "offset": 0,
+      "slot": "8",
+      "type": "t_mapping(t_address,t_mapping(t_uint256,t_mapping(t_address,t_bool)))"
+    },
+    {
+      "astId": 5102,
+      "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+      "label": "_fixedTermDepositsClearingPerEpoch",
+      "offset": 0,
+      "slot": "9",
+      "type": "t_mapping(t_address,t_mapping(t_uint256,t_struct(FixedTermDepositsEpoch)5030_storage))"
+    }
+  ],
+  "types": {
+    "t_address": {
+      "encoding": "inplace",
+      "label": "address",
+      "numberOfBytes": "20"
+    },
+    "t_array(t_uint256)dyn_storage": {
+      "encoding": "dynamic_array",
+      "label": "uint256[]",
+      "numberOfBytes": "32",
+      "base": "t_uint256"
+    },
+    "t_bool": {
+      "encoding": "inplace",
+      "label": "bool",
+      "numberOfBytes": "1"
+    },
+    "t_contract(IClearingCoordinator)2971": {
+      "encoding": "inplace",
+      "label": "contract IClearingCoordinator",
+      "numberOfBytes": "20"
+    },
+    "t_contract(ILendingPoolManager)4490": {
+      "encoding": "inplace",
+      "label": "contract ILendingPoolManager",
+      "numberOfBytes": "20"
+    },
+    "t_enum(FixedTermDepositStatus)3104": {
+      "encoding": "inplace",
+      "label": "enum FixedTermDepositStatus",
+      "numberOfBytes": "1"
+    },
+    "t_enum(TaskStatus)3012": {
+      "encoding": "inplace",
+      "label": "enum TaskStatus",
+      "numberOfBytes": "1"
+    },
+    "t_mapping(t_address,t_array(t_uint256)dyn_storage)": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => uint256[])",
+      "numberOfBytes": "32",
+      "value": "t_array(t_uint256)dyn_storage"
+    },
+    "t_mapping(t_address,t_bool)": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => bool)",
+      "numberOfBytes": "32",
+      "value": "t_bool"
+    },
+    "t_mapping(t_address,t_mapping(t_uint256,t_mapping(t_address,t_bool)))": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => mapping(uint256 => mapping(address => bool)))",
+      "numberOfBytes": "32",
+      "value": "t_mapping(t_uint256,t_mapping(t_address,t_bool))"
+    },
+    "t_mapping(t_address,t_mapping(t_uint256,t_struct(FixedTermDepositConfig)3114_storage))": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => mapping(uint256 => struct FixedTermDepositConfig))",
+      "numberOfBytes": "32",
+      "value": "t_mapping(t_uint256,t_struct(FixedTermDepositConfig)3114_storage)"
+    },
+    "t_mapping(t_address,t_mapping(t_uint256,t_struct(FixedTermDepositsEpoch)5030_storage))": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => mapping(uint256 => struct FixedTermDepositsEpoch))",
+      "numberOfBytes": "32",
+      "value": "t_mapping(t_uint256,t_struct(FixedTermDepositsEpoch)5030_storage)"
+    },
+    "t_mapping(t_address,t_mapping(t_uint256,t_struct(UserLendingPoolFixedTermDeposit)3127_storage))": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => mapping(uint256 => struct UserLendingPoolFixedTermDeposit))",
+      "numberOfBytes": "32",
+      "value": "t_mapping(t_uint256,t_struct(UserLendingPoolFixedTermDeposit)3127_storage)"
+    },
+    "t_mapping(t_address,t_struct(LendingPoolWithdrawalConfiguration)3100_storage)": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => struct LendingPoolWithdrawalConfiguration)",
+      "numberOfBytes": "32",
+      "value": "t_struct(LendingPoolWithdrawalConfiguration)3100_storage"
+    },
+    "t_mapping(t_address,t_uint256)": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => uint256)",
+      "numberOfBytes": "32",
+      "value": "t_uint256"
+    },
+    "t_mapping(t_uint256,t_mapping(t_address,t_bool))": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => mapping(address => bool))",
+      "numberOfBytes": "32",
+      "value": "t_mapping(t_address,t_bool)"
+    },
+    "t_mapping(t_uint256,t_struct(FixedTermDepositConfig)3114_storage)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => struct FixedTermDepositConfig)",
+      "numberOfBytes": "32",
+      "value": "t_struct(FixedTermDepositConfig)3114_storage"
+    },
+    "t_mapping(t_uint256,t_struct(FixedTermDepositsEpoch)5030_storage)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => struct FixedTermDepositsEpoch)",
+      "numberOfBytes": "32",
+      "value": "t_struct(FixedTermDepositsEpoch)5030_storage"
+    },
+    "t_mapping(t_uint256,t_struct(UserLendingPoolFixedTermDeposit)3127_storage)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => struct UserLendingPoolFixedTermDeposit)",
+      "numberOfBytes": "32",
+      "value": "t_struct(UserLendingPoolFixedTermDeposit)3127_storage"
+    },
+    "t_struct(FixedTermDepositConfig)3114_storage": {
+      "encoding": "inplace",
+      "label": "struct FixedTermDepositConfig",
+      "numberOfBytes": "32",
+      "members": [
+        {
+          "astId": 3106,
+          "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+          "label": "tranche",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_address"
+        },
+        {
+          "astId": 3108,
+          "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+          "label": "epochInterestRate",
+          "offset": 20,
+          "slot": "0",
+          "type": "t_uint64"
+        },
+        {
+          "astId": 3110,
+          "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+          "label": "epochLockDuration",
+          "offset": 28,
+          "slot": "0",
+          "type": "t_uint16"
+        },
+        {
+          "astId": 3113,
+          "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+          "label": "fixedTermDepositStatus",
+          "offset": 30,
+          "slot": "0",
+          "type": "t_enum(FixedTermDepositStatus)3104"
+        }
+      ]
+    },
+    "t_struct(FixedTermDepositsEpoch)5030_storage": {
+      "encoding": "inplace",
+      "label": "struct FixedTermDepositsEpoch",
+      "numberOfBytes": "64",
+      "members": [
+        {
+          "astId": 5026,
+          "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+          "label": "nextIndexToProcess",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 5029,
+          "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+          "label": "status",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_enum(TaskStatus)3012"
+        }
+      ]
+    },
+    "t_struct(LendingPoolWithdrawalConfiguration)3100_storage": {
+      "encoding": "inplace",
+      "label": "struct LendingPoolWithdrawalConfiguration",
+      "numberOfBytes": "32",
+      "members": [
+        {
+          "astId": 3097,
+          "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+          "label": "requestEpochsInAdvance",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint128"
+        },
+        {
+          "astId": 3099,
+          "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+          "label": "cancelRequestEpochsInAdvance",
+          "offset": 16,
+          "slot": "0",
+          "type": "t_uint128"
+        }
+      ]
+    },
+    "t_struct(UserLendingPoolFixedTermDeposit)3127_storage": {
+      "encoding": "inplace",
+      "label": "struct UserLendingPoolFixedTermDeposit",
+      "numberOfBytes": "64",
+      "members": [
+        {
+          "astId": 3116,
+          "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+          "label": "user",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_address"
+        },
+        {
+          "astId": 3118,
+          "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+          "label": "fixedTermDepositConfigId",
+          "offset": 20,
+          "slot": "0",
+          "type": "t_uint16"
+        },
+        {
+          "astId": 3120,
+          "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+          "label": "epochLockNumber",
+          "offset": 22,
+          "slot": "0",
+          "type": "t_uint32"
+        },
+        {
+          "astId": 3122,
+          "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+          "label": "epochUnlockNumber",
+          "offset": 26,
+          "slot": "0",
+          "type": "t_uint32"
+        },
+        {
+          "astId": 3124,
+          "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+          "label": "withdrawRequested",
+          "offset": 30,
+          "slot": "0",
+          "type": "t_bool"
+        },
+        {
+          "astId": 3126,
+          "contract": "src/core/lendingPool/FixedTermDeposit.sol:FixedTermDeposit",
+          "label": "trancheShares",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_uint256"
+        }
+      ]
+    },
+    "t_uint128": {
+      "encoding": "inplace",
+      "label": "uint128",
+      "numberOfBytes": "16"
+    },
+    "t_uint16": {
+      "encoding": "inplace",
+      "label": "uint16",
+      "numberOfBytes": "2"
+    },
+    "t_uint256": {
+      "encoding": "inplace",
+      "label": "uint256",
+      "numberOfBytes": "32"
+    },
+    "t_uint32": {
+      "encoding": "inplace",
+      "label": "uint32",
+      "numberOfBytes": "4"
+    },
+    "t_uint64": {
+      "encoding": "inplace",
+      "label": "uint64",
+      "numberOfBytes": "8"
+    }
+  }
+}

@@ -11,6 +11,20 @@ struct TrancheInfo {
     string tokenSymbol;
 }
 
+/**
+ * @notice A performance fee value and the epoch from which it applies.
+ * @dev One entry per change. Entries of one key are ordered by `startEpoch`, strictly increasing.
+ * @custom:member startEpoch The first epoch whose interest is charged with this value.
+ * @custom:member fee The fee, denominated in FULL_PERCENT. Zero when `isSet` is false.
+ * @custom:member isSet For an override: true when the override is set (0% is a valid override), false when it is
+ * cleared and the next level of the resolution chain applies. Always true for the global fee.
+ */
+struct PerformanceFeeCheckpoint {
+    uint64 startEpoch;
+    uint16 fee;
+    bool isSet;
+}
+
 interface ISystemVariables {
     /* ========== EPOCH ========== */
 
@@ -61,6 +75,26 @@ interface ISystemVariables {
     function setPerformanceFee(uint256 performanceFee) external;
     function performanceFee() external view returns (uint256);
 
+    function setPoolPerformanceFee(address pool, uint256 fee) external;
+    function clearPoolPerformanceFee(address pool) external;
+    function setTranchePerformanceFee(address tranche, uint256 fee) external;
+    function clearTranchePerformanceFee(address tranche) external;
+
+    function performanceFeeFor(address pool, address tranche) external view returns (uint256);
+    function performanceFeeForEpoch(address pool, address tranche, uint256 epoch) external view returns (uint256);
+    function performanceFeeAt(uint256 epoch) external view returns (uint256);
+    function poolPerformanceFeeAt(address pool, uint256 epoch) external view returns (uint256 fee, bool isSet);
+    function tranchePerformanceFeeAt(address tranche, uint256 epoch) external view returns (uint256 fee, bool isSet);
+    function pendingPerformanceFee() external view returns (bool isPending, uint256 fee, uint256 startEpoch);
+    function pendingPoolPerformanceFee(address pool)
+        external
+        view
+        returns (bool isPending, uint256 fee, bool isSet, uint256 startEpoch);
+    function pendingTranchePerformanceFee(address tranche)
+        external
+        view
+        returns (bool isPending, uint256 fee, bool isSet, uint256 startEpoch);
+
     function feeRates() external view returns (uint256 ecosystemFeeRate, uint256 protocolFeeRate);
     function setFeeRates(uint256 ecosystemFeeRate, uint256 protocolFeeRate) external;
 
@@ -70,6 +104,9 @@ interface ISystemVariables {
     /* ========== EVENTS ========== */
 
     event PerformanceFeeUpdated(uint256 performanceFee);
+    event PerformanceFeeScheduled(uint256 fee, uint256 startEpoch);
+    event PoolPerformanceFeeScheduled(address indexed pool, uint256 fee, bool isSet, uint256 startEpoch);
+    event TranchePerformanceFeeScheduled(address indexed tranche, uint256 fee, bool isSet, uint256 startEpoch);
     event KsuTokenPriceUpdated(uint256 indexed epoch, uint256 ksuTokenPrice);
     event LoyaltyThresholdsUpdated(uint256[] loyaltyThresholds);
     event UserCanOnlyDepositToJuniorTrancheWhenHeHasRKSUUpdated(bool value);

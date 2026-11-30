@@ -13,6 +13,8 @@ struct KycData {
 
 interface ILendingPoolManager {
     function isLendingPool(address lendingPool) external view returns (bool);
+    function kasuController() external view returns (address);
+    function userClaimableAssets(address lendingPool, address user) external view returns (uint256);
 
     // #### USER #### //
     function requestDeposit(
@@ -38,10 +40,13 @@ interface ILendingPoolManager {
     function claimRepaidLoss(address lendingPool, address tranche, uint256 lossId)
         external
         returns (uint256 claimedAmount);
+    function claimAssets(address lendingPool) external returns (uint256 claimedAmount);
     function lockDepositForFixedTerm(address lendingPool, address tranche, uint256 amount, uint256 fixedTermConfigId)
         external;
     function requestFixedTermDepositWithdrawal(address lendingPool, uint256 fixedTermDepositId) external;
     function cancelFixedTermDepositWithdrawalRequest(address lendingPool, uint256 fixedTermDepositId) external;
+    function exitStoppedPoolFixedTermDeposit(address lendingPool, uint256 fixedTermDepositId, uint256 arrayIndex)
+        external;
 
     // #### LENDING POOL CREATOR #### //
     function createPool(CreatePoolConfig calldata createPoolConfig)
@@ -121,7 +126,38 @@ interface ILendingPoolManager {
         bool[] calldata isAllowedList
     ) external;
 
+    // #### KASU ADMIN #### //
+
+    function redirectHeldAssets(address lendingPool, address user, address recipient)
+        external
+        returns (uint256 redirectedAmount);
+
     /* ========== EVENTS ========== */
 
     event DepositDataAdded(address indexed lendingPool, uint256 indexed dNftID, bytes data);
+
+    /**
+     * @notice Emitted when the Kasu admin pays a lender's held assets to a recipient the admin chose.
+     * @param lendingPool The lending pool.
+     * @param user The lender whose held assets were paid out.
+     * @param recipient The address that received the assets.
+     * @param amount The total asset amount paid out (lending pool and pending pool together).
+     */
+    event HeldAssetsRedirected(
+        address indexed lendingPool, address indexed user, address indexed recipient, uint256 amount
+    );
+
+    /* ========== ERRORS ========== */
+
+    error NoAssetsToClaim(address lendingPool, address user);
+    /**
+     * @notice Used when held assets would be redirected to a protocol contract (the lending pool manager, the fixed term
+     * deposit contract, the clearing coordinator, a registered lending pool, or the pending pool or a tranche of the
+     * lending pool), where they would be stranded.
+     * @param lendingPool The lending pool.
+     * @param recipient The rejected recipient.
+     */
+    error InvalidHeldAssetsRecipient(address lendingPool, address recipient);
+    error RepaymentAddressNotCaller(address repaymentAddress, address caller);
+    error WithdrawalRequestEpochsInAdvanceTooHigh(uint256 requestEpochsInAdvance, uint256 maximum);
 }

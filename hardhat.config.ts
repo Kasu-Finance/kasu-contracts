@@ -8,6 +8,7 @@ import '@nomicfoundation/hardhat-verify';
 import '@openzeppelin/hardhat-upgrades';
 import "hardhat-contract-sizer";
 import * as dotenv from 'dotenv';
+import { rpcTimeoutMs } from './scripts/_utils/rpcTimeout';
 
 // Load generic .env file for shared config (ETHERSCAN_API_KEY, etc.)
 dotenv.config({ path: path.join(__dirname, 'scripts', '_env', '.env') });
@@ -42,12 +43,8 @@ subtask(TASK_COMPILE_SOLIDITY_GET_SOURCE_PATHS).setAction(
             'shared',
             'MockUSDC.sol',
         );
-        const mockKsuPrice = path.join(
-            hre.config.paths.root,
-            'test',
-            'shared',
-            'ManualKsuPrice.sol',
-        );
+        // test/shared/ManualKsuPrice.sol (anyone can set the price) is deliberately NOT compiled here, so no
+        // deployment script can get a factory for it. Production uses src/core/KsuPriceManual.sol.
         const dependenciesFix = path.join(
             hre.config.paths.root,
             'test',
@@ -62,14 +59,12 @@ subtask(TASK_COMPILE_SOLIDITY_GET_SOURCE_PATHS).setAction(
         );
 
         const mockUSDCPath = glob.sync(mockUSDC);
-        const mockKsuPricePath = glob.sync(mockKsuPrice);
         const dependenciesFixPath = glob.sync(dependenciesFix);
         const systemVariablesTestablePath = glob.sync(systemVariablesTestable);
 
         return [
             ...paths,
             ...mockUSDCPath,
-            ...mockKsuPricePath,
             ...dependenciesFixPath,
             ...systemVariablesTestablePath,
         ];
@@ -117,18 +112,21 @@ const config: HardhatUserConfig = {
             url: process.env.BASE_RPC_URL || 'https://mainnet.base.org',
             chainId: 8453,
             accounts: getNetworkAccounts('base'),
+            timeout: rpcTimeoutMs(),
         },
         xdc: {
             // NOT rpc.xdc.org — see the XDC RPC note in CLAUDE.md.
             url: process.env.XDC_RPC_URL ?? 'https://rpc.primenumbers.xyz/',
             chainId: 50,
             accounts: getNetworkAccounts('xdc'),
+            timeout: rpcTimeoutMs(),
         },
         'xdc-usdc': {
             // NOT rpc.xdc.org — see the XDC RPC note in CLAUDE.md.
             url: process.env.XDC_RPC_URL ?? 'https://rpc.primenumbers.xyz/',
             chainId: 50,
             accounts: getNetworkAccounts('xdc-usdc'),
+            timeout: rpcTimeoutMs(),
         },
         plume: {
             url: process.env.PLUME_RPC_URL ?? 'https://rpc.plume.org',

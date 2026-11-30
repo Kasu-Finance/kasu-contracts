@@ -220,9 +220,10 @@ contract FixedTermDepositTest is LendingPoolTestUtils {
         LendingPoolDeployment memory lpd;
         {
             CreateTrancheConfig[] memory tranches = new CreateTrancheConfig[](3);
-            tranches[0] = CreateTrancheConfig(30_00, interestRate_0_1_percent, 0, type(uint256).max);
-            tranches[1] = CreateTrancheConfig(20_00, interestRate_0_1_percent, 0, type(uint256).max);
-            tranches[2] = CreateTrancheConfig(50_00, interestRate_0_1_percent, 0, type(uint256).max);
+            // a non-zero minimum: manual fixed-term locks require one
+            tranches[0] = CreateTrancheConfig(30_00, interestRate_0_1_percent, 1, type(uint256).max);
+            tranches[1] = CreateTrancheConfig(20_00, interestRate_0_1_percent, 1, type(uint256).max);
+            tranches[2] = CreateTrancheConfig(50_00, interestRate_0_1_percent, 1, type(uint256).max);
             CreatePoolConfig memory createPoolConfig = CreatePoolConfig({
                 poolName: "Pool1",
                 poolSymbol: "P1",
@@ -530,7 +531,8 @@ contract FixedTermDepositTest is LendingPoolTestUtils {
         LendingPoolDeployment memory lpd;
         {
             CreateTrancheConfig[] memory tranches = new CreateTrancheConfig[](3);
-            tranches[0] = CreateTrancheConfig(30_00, interestRate, 0, type(uint256).max);
+            // the fixed-term tranche needs a non-zero minimum: automatic locks fail closed without one (REFIX-2)
+            tranches[0] = CreateTrancheConfig(30_00, interestRate, 1, type(uint256).max);
             tranches[1] = CreateTrancheConfig(20_00, interestRate, 0, type(uint256).max);
             tranches[2] = CreateTrancheConfig(50_00, interestRate, 0, type(uint256).max);
             CreatePoolConfig memory createPoolConfig = CreatePoolConfig({
@@ -623,9 +625,10 @@ contract FixedTermDepositTest is LendingPoolTestUtils {
         LendingPoolDeployment memory lpd;
         {
             CreateTrancheConfig[] memory tranches = new CreateTrancheConfig[](3);
-            tranches[0] = CreateTrancheConfig(10_00, baseInterestRates[0], 0, type(uint256).max);
-            tranches[1] = CreateTrancheConfig(20_00, baseInterestRates[1], 0, type(uint256).max);
-            tranches[2] = CreateTrancheConfig(70_00, baseInterestRates[2], 0, type(uint256).max);
+            // a non-zero minimum: manual fixed-term locks require one
+            tranches[0] = CreateTrancheConfig(10_00, baseInterestRates[0], 1, type(uint256).max);
+            tranches[1] = CreateTrancheConfig(20_00, baseInterestRates[1], 1, type(uint256).max);
+            tranches[2] = CreateTrancheConfig(70_00, baseInterestRates[2], 1, type(uint256).max);
             CreatePoolConfig memory createPoolConfig = CreatePoolConfig({
                 poolName: "Pool1",
                 poolSymbol: "P1",

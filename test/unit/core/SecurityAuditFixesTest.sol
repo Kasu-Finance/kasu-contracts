@@ -60,6 +60,18 @@ contract H01_StalePoolMappingTest is BaseTestUtils {
             abi.encode()
         );
         vm.mockCall(address(ksuLocking), abi.encodeWithSelector(IERC20.balanceOf.selector), abi.encode(0));
+        // the loyalty level reads the rKSU held before the epoch's clearing window (REFIX-5)
+        vm.mockCall(address(ksuLocking), abi.encodeWithSelector(IKSULocking.rKSUBalanceAt.selector), abi.encode(0));
+        vm.mockCall(
+            address(systemVariables),
+            abi.encodeWithSelector(ISystemVariables.nextEpochStartTimestamp.selector),
+            abi.encode(1 weeks)
+        );
+        vm.mockCall(
+            address(systemVariables),
+            abi.encodeWithSelector(ISystemVariables.clearingPeriodLength.selector),
+            abi.encode(1 days)
+        );
     }
 
     /**
@@ -120,6 +132,9 @@ contract H01_StalePoolMappingTest is BaseTestUtils {
         // Mock alice having 1000 USDC in the pool and 5 rKSU
         vm.mockCall(address(lendingPool1), abi.encodeCall(ILendingPool.userBalance, (alice)), abi.encode(1000 * 1e6));
         vm.mockCall(address(ksuLocking), abi.encodeWithSelector(IERC20.balanceOf.selector, alice), abi.encode(5 * 1e18));
+        vm.mockCall(
+            address(ksuLocking), abi.encodeWithSelector(IKSULocking.rKSUBalanceAt.selector, alice), abi.encode(5 * 1e18)
+        );
 
         // 3. Loyalty level should be 1 (1% ratio) — fix ensures pool is tracked
         (, uint256 loyaltyLevel) = userManager.userLoyaltyLevel(alice);
@@ -179,6 +194,8 @@ contract M01_FeeLossNoEligibleHoldersTest is LockingTestUtils {
         _KSULocking.setCanSetFeeRecipient(admin, true);
         vm.prank(admin);
         _KSULocking.enableFeesForUser(alice);
+
+        _warmUpLocks();
 
         _emitFees(1000 * 1e6);
 

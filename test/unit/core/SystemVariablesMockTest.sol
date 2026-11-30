@@ -209,6 +209,19 @@ contract SystemVariablesMockTest is BaseTestUtils {
         systemVariables.setMaxTrancheInterestRate(newMaxTrancheInterestRate);
     }
 
+    function test_setMaxTrancheInterestRate_atMostFullPercent() public {
+        _initialize();
+
+        hoax(admin);
+        systemVariables.setMaxTrancheInterestRate(INTEREST_RATE_FULL_PERCENT);
+        assertEq(systemVariables.maxTrancheInterestRate(), INTEREST_RATE_FULL_PERCENT);
+
+        hoax(admin);
+        vm.expectRevert(abi.encodeWithSelector(InvalidConfiguration.selector));
+        systemVariables.setMaxTrancheInterestRate(INTEREST_RATE_FULL_PERCENT + 1);
+        assertEq(systemVariables.maxTrancheInterestRate(), INTEREST_RATE_FULL_PERCENT);
+    }
+
     function test_trancheNameInfo() public {
         _initialize();
 
@@ -254,12 +267,15 @@ contract SystemVariablesMockTest is BaseTestUtils {
         hoax(admin);
         systemVariables.setPerformanceFee(newPerformanceFee);
 
+        // next-epoch rule: unchanged in the current epoch, in force from the next one
+        assertEq(systemVariables.performanceFee(), 10_00);
+        skip(1 weeks);
         assertEq(systemVariables.performanceFee(), newPerformanceFee);
 
-        // test revert invalid configuration
+        // test revert invalid configuration (above the 50% cap)
         hoax(admin);
         vm.expectRevert(abi.encodeWithSelector(InvalidConfiguration.selector));
-        systemVariables.setPerformanceFee(100_01);
+        systemVariables.setPerformanceFee(MAX_PERFORMANCE_FEE + 1);
 
         // test revert no role
         hoax(alice);

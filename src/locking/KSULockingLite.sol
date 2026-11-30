@@ -68,6 +68,14 @@ contract KSULockingLite is IKSULocking {
         return 0;
     }
 
+    function canDistributeFees() external pure override returns (bool) {
+        return false;
+    }
+
+    function rKSUBalanceAt(address, uint256) external pure override returns (uint256) {
+        return 0;
+    }
+
     function lockDetails(uint256) external pure override returns (LockPeriodDetails memory) {
         return LockPeriodDetails(0, 0, false);
     }
@@ -97,6 +105,7 @@ contract KSULockingLite is IKSULocking {
 
     function emergencyWithdraw(EmergencyWithdrawInput[] calldata, address) external pure override {}
     function emitFees(uint256) external pure override {}
+    function activateMaturedFeeShares() external pure override {}
     function enableFeesForUser(address) external pure override {}
     function disableFeesForUser(address) external pure override {}
 }

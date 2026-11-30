@@ -42,7 +42,7 @@ jobs:
       - name: Run Forge build
         run: |
           forge --version
-          forge build --skip script --skip test --sizes
+          forge build --skip script --skip test --skip "./test/**" --sizes
         id: build
 
       - name: Run Forge tests

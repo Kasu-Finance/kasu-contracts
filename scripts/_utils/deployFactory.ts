@@ -41,10 +41,17 @@ export async function deployFactory(
     deployer: Signer,
 ) {
     return {
+        /**
+         * Deploys (or upgrades) a transparent proxy.
+         * `initializerArgs`, when given, makes a new proxy run `initialize(...initializerArgs)` in its constructor,
+         * so it never exists uninitialized (an open `initialize` could be front-run). Ignored on upgrades.
+         */
         deployTransparentProxy: async (
             name: string,
             options: DeployProxyOptions,
             exportName?: string,
+            initializerArgs?: unknown[],
+            nonce?: number,
         ): Promise<string> => {
             const implementation = await ethers.getContractFactory(
                 name,
@@ -58,10 +65,33 @@ export async function deployFactory(
 
             if (isNewDeployment) {
                 console.log(`Deploying ${name} contract`);
-                const proxy = await upgrades.deployProxy(
-                    implementation,
-                    options,
-                );
+                // `nonce` pins the deployer nonce of the implementation transaction (nonce) and of the proxy
+                // transaction (nonce + 1): a stray transaction makes the send fail ("nonce too low") before
+                // anything is deployed at an unplanned address. Without `nonce` a new deployment still always
+                // sends its own implementation transaction (never reuses one from a manifest).
+                if (nonce !== undefined) {
+                    await upgrades.deployImplementation(implementation, {
+                        ...options,
+                        redeployImplementation: 'always',
+                        txOverrides: { nonce },
+                    });
+                }
+                const proxyOptions: DeployProxyOptions = {
+                    ...options,
+                    redeployImplementation: nonce !== undefined ? 'onchange' : 'always',
+                    ...(nonce !== undefined ? { txOverrides: { nonce: nonce + 1 } } : {}),
+                };
+                // initializerArgs: the proxy constructor runs the initializer atomically (no front-running window).
+                // The initializer defaults to `initialize`; a caller may name another one in `options.initializer`.
+                const proxy = initializerArgs
+                    ? await upgrades.deployProxy(implementation, initializerArgs, {
+                          ...proxyOptions,
+                          initializer:
+                              typeof options.initializer === 'string'
+                                  ? options.initializer
+                                  : 'initialize',
+                      })
+                    : await upgrades.deployProxy(implementation, proxyOptions);
                 await proxy.waitForDeployment();
 
                 proxyAddress = await proxy.getAddress();
@@ -142,6 +172,7 @@ export async function deployFactory(
             name: string,
             options: DeployProxyOptions,
             exportName?: string,
+            nonce?: number,
         ): Promise<string> => {
             const implementation = await ethers.getContractFactory(
                 name,
@@ -155,10 +186,18 @@ export async function deployFactory(
 
             if (isNewDeployment) {
                 console.log(`Deploying ${name} contract`);
-                const beacon = await upgrades.deployBeacon(
-                    implementation,
-                    options,
-                );
+                if (nonce !== undefined) {
+                    await upgrades.deployImplementation(implementation, {
+                        ...options,
+                        redeployImplementation: 'always',
+                        txOverrides: { nonce },
+                    });
+                }
+                const beacon = await upgrades.deployBeacon(implementation, {
+                    ...options,
+                    redeployImplementation: nonce !== undefined ? 'onchange' : 'always',
+                    ...(nonce !== undefined ? { txOverrides: { nonce: nonce + 1 } } : {}),
+                });
                 await beacon.waitForDeployment();
 
                 beaconAddress = await beacon.getAddress();

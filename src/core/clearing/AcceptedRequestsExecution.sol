@@ -13,12 +13,22 @@ import "../lendingPool/UserRequestIds.sol";
  * @custom:member status The status of the accepted requests execution task.
  * @custom:member acceptedAssetValuePerPriority Running asset-value total of accepted withdrawals
  * per priority for the epoch. Persists across batch calls so the dust-truncation fallback can
- * respect the priority's asset budget (FV-01).
+ * respect the priority's asset budget (FV-01), and as a hard cap for every accepted withdrawal (F3).
+ * @custom:member depositAmountProcessed Running total of the requested deposit amounts already processed per request
+ * tranche index and priority (F3).
+ * @custom:member depositAmountAccepted Running total of the deposit amounts already accepted per request tranche index,
+ * priority and target tranche index (F3).
+ * Both persist across batch calls so the accepted deposit amounts sum exactly to the step-3 result. They are appended
+ * to the struct; the struct is only stored as a mapping value, so existing members keep their slots.
  */
 struct AcceptedRequestsExecutionEpoch {
     uint256 nextIndexToProcess;
     TaskStatus status;
     mapping(uint8 priority => uint256 assetSpent) acceptedAssetValuePerPriority;
+    mapping(uint256 trancheIndex => mapping(uint8 priority => uint256 amount)) depositAmountProcessed;
+    mapping(
+        uint256 trancheIndex => mapping(uint8 priority => mapping(uint256 targetTrancheIndex => uint256 amount))
+    ) depositAmountAccepted;
 }
 
 /**
@@ -129,75 +139,7 @@ abstract contract AcceptedRequestsExecution is IAcceptedRequestsExecution {
 
                 // only consider deposit requests from current and past epochs
                 if (depositNftDetails.epochId <= targetEpoch) {
-                    // instructions of how this request deposit will be accepted in different tranches
-                    uint256 requestTrancheIndex = _trancheIndex(tranches, depositNftDetails.tranche);
-                    uint256[] memory trancheDepositAcceptedAmounts =
-                        clearingData.tranchePriorityDepositsAccepted[requestTrancheIndex][depositNftDetails.priority];
-
-                    // loop through the target tranches that the deposit request will accepted
-                    // accepted tranche index is always same or greater than the request tranche index
-
-                    uint256 requestAmountLeft = depositNftDetails.assetAmount;
-                    for (
-                        uint256 trancheIndex = requestTrancheIndex;
-                        trancheIndex < trancheDepositAcceptedAmounts.length;
-                        ++trancheIndex
-                    ) {
-                        // the request has already been fully accepted in a previous
-                        // tranche (its dNFT is burned); stop to avoid re-touching it
-                        if (requestAmountLeft == 0) break;
-
-                        uint256 totalAcceptedAmount = trancheDepositAcceptedAmounts[trancheIndex];
-                        if (totalAcceptedAmount == 0) continue;
-
-                        uint256 totalTranchePriorityDepositedAmount = clearingData.pendingDeposits
-                        .tranchePriorityDepositsAmounts[requestTrancheIndex][depositNftDetails.priority];
-
-                        // calculate the amount that will be accepted in this tranche
-                        if (totalTranchePriorityDepositedAmount == totalAcceptedAmount) {
-                            // in case everything is accepted, we can accept the full amount and break as there is nothing left to accept
-                            _acceptDepositRequest(
-                                userRequestNftId, _trancheAddress(tranches, trancheIndex), depositNftDetails.assetAmount
-                            );
-                            requestAmountLeft = 0;
-                            break;
-                        } else if (totalTranchePriorityDepositedAmount > 0) {
-                            uint256 userAcceptedDepositAmount = totalAcceptedAmount * depositNftDetails.assetAmount
-                                / totalTranchePriorityDepositedAmount;
-
-                            // round up the amount if there is a remainder, so that we're sure we're accepting at least the total accepted amount
-                            if (userAcceptedDepositAmount < requestAmountLeft) {
-                                unchecked {
-                                    // "totalAcceptedAmount * depositNftDetails.assetAmount" can be unchecked as we do same operation checked just above
-                                    if (
-                                        totalAcceptedAmount * depositNftDetails.assetAmount
-                                                % totalTranchePriorityDepositedAmount > 0
-                                    ) {
-                                        // can be unchecked as "if (userAcceptedDepositAmount < requestAmountLeft)" is true, so userAcceptedDepositAmount less than max uint256
-                                        userAcceptedDepositAmount++;
-                                    }
-                                }
-                            } else if (userAcceptedDepositAmount > requestAmountLeft) {
-                                // if we're accepting more than the request amount (because we've rounded up in the previous tranches), we need to adjust the amount to the request amount
-                                userAcceptedDepositAmount = requestAmountLeft;
-                            }
-
-                            // nothing to accept for this user in this tranche; skip to
-                            // avoid touching a (possibly burned) dNFT with a zero amount
-                            if (userAcceptedDepositAmount == 0) continue;
-
-                            _acceptDepositRequest(
-                                userRequestNftId, _trancheAddress(tranches, trancheIndex), userAcceptedDepositAmount
-                            );
-
-                            requestAmountLeft -= userAcceptedDepositAmount;
-                        }
-                    }
-
-                    // whatever is not accepted will be rejected, deposit requests are not carried to next epoch
-                    if (requestAmountLeft > 0) {
-                        _rejectDepositRequest(userRequestNftId);
-                    }
+                    _processAcceptedDeposit(userRequestNftId, depositNftDetails, tranches, targetEpoch, clearingData);
                 }
             } else {
                 // ### Withdrawal Requests Processing ###
@@ -225,7 +167,125 @@ abstract contract AcceptedRequestsExecution is IAcceptedRequestsExecution {
 
     /* ========== INTERNAL MUTATIVE FUNCTIONS ========== */
 
-    /// @dev Extracted from executeAcceptedRequestsBatch to keep the outer loop under EIP-170.
+    /**
+     * @dev Accepts a deposit request into the tranches step 3 chose, and rejects (refunds) whatever is not accepted.
+     * Deposits are not carried to the next epoch.
+     *
+     * F3: the accepted amounts of a request group (same request tranche and priority) must sum exactly to the step-3
+     * result for every target tranche: never more (the pool would take more than planned) and never less (the
+     * step-5 draw would revert). With `T` the group's requested total, `A` its accepted total over all target
+     * tranches, `c` the requested amount of the group's requests already processed and `d` this request's amount:
+     * 1. This request is accepted u = floor(A * (c + d) / T) - floor(A * c / T) in total. These totals telescope:
+     *    once every request of the group is processed (c reaches T) they sum to exactly A, whatever the processing
+     *    order and batch split, and each request is within one unit of its pro-rata share (u <= d as A <= T).
+     * 2. u is split over the target tranches in proportion to their step-3 amounts: each tranche first receives up
+     *    to its pro-rata running target floor(A_k * floor(A * (c + d) / T) / A) minus what the group already got in
+     *    it, and any rounding remainder goes to the first tranches that still have room. No tranche ever exceeds
+     *    its step-3 amount and the rows sum to A, so at the end every tranche has received exactly its amount.
+     */
+    function _processAcceptedDeposit(
+        uint256 userRequestNftId,
+        DepositNftDetails memory depositNftDetails,
+        address[] memory tranches,
+        uint256 targetEpoch,
+        ClearingData memory clearingData
+    ) private {
+        uint256 requestTrancheIndex = _trancheIndex(tranches, depositNftDetails.tranche);
+
+        // accepted amount of this request group for each target tranche (target index >= request tranche index)
+        uint256[] memory groupAcceptedAmounts =
+            clearingData.tranchePriorityDepositsAccepted[requestTrancheIndex][depositNftDetails.priority];
+
+        uint256[] memory trancheAcceptedAmounts = _depositAcceptedAmounts(
+            targetEpoch,
+            requestTrancheIndex,
+            depositNftDetails,
+            groupAcceptedAmounts,
+            clearingData.pendingDeposits.tranchePriorityDepositsAmounts[requestTrancheIndex][depositNftDetails.priority]
+        );
+
+        uint256 acceptedAmount;
+        for (uint256 k = requestTrancheIndex; k < trancheAcceptedAmounts.length; ++k) {
+            if (trancheAcceptedAmounts[k] == 0) continue;
+            _acceptDepositRequest(userRequestNftId, _trancheAddress(tranches, k), trancheAcceptedAmounts[k]);
+            acceptedAmount += trancheAcceptedAmounts[k];
+        }
+
+        // whatever is not accepted will be rejected, deposit requests are not carried to next epoch
+        if (acceptedAmount < depositNftDetails.assetAmount) {
+            _rejectDepositRequest(userRequestNftId);
+        }
+    }
+
+    /// @dev Returns the amount of this deposit request to accept into each target tranche and records it in the
+    /// group's running totals. See `_processAcceptedDeposit`.
+    function _depositAcceptedAmounts(
+        uint256 targetEpoch,
+        uint256 requestTrancheIndex,
+        DepositNftDetails memory depositNftDetails,
+        uint256[] memory groupAcceptedAmounts,
+        uint256 groupRequestedAmount
+    ) private returns (uint256[] memory trancheAcceptedAmounts) {
+        trancheAcceptedAmounts = new uint256[](groupAcceptedAmounts.length);
+        if (groupRequestedAmount == 0) return trancheAcceptedAmounts;
+
+        uint256 groupAcceptedAmount;
+        for (uint256 k = requestTrancheIndex; k < groupAcceptedAmounts.length; ++k) {
+            groupAcceptedAmount += groupAcceptedAmounts[k];
+        }
+        if (groupAcceptedAmount == 0) return trancheAcceptedAmounts;
+
+        AcceptedRequestsExecutionEpoch storage epochExecution = _acceptedRequestsExecutionPerEpoch[targetEpoch];
+
+        // 1. this request's total: the step of the group's running accepted total
+        uint256 groupAcceptedBefore;
+        uint256 groupAcceptedAfter;
+        {
+            uint256 processedBefore =
+                epochExecution.depositAmountProcessed[requestTrancheIndex][depositNftDetails.priority];
+            uint256 processedAfter = processedBefore + depositNftDetails.assetAmount;
+            epochExecution.depositAmountProcessed[requestTrancheIndex][depositNftDetails.priority] = processedAfter;
+
+            groupAcceptedBefore = groupAcceptedAmount * processedBefore / groupRequestedAmount;
+            groupAcceptedAfter = groupAcceptedAmount * processedAfter / groupRequestedAmount;
+        }
+        uint256 amountLeft = groupAcceptedAfter - groupAcceptedBefore;
+
+        mapping(uint256 => uint256) storage acceptedPerTranche =
+            epochExecution.depositAmountAccepted[requestTrancheIndex][depositNftDetails.priority];
+
+        // 2a. each tranche up to its pro-rata running target
+        for (uint256 k = requestTrancheIndex; k < groupAcceptedAmounts.length && amountLeft > 0; ++k) {
+            uint256 trancheTarget = groupAcceptedAmounts[k] * groupAcceptedAfter / groupAcceptedAmount;
+            uint256 trancheAccepted = acceptedPerTranche[k];
+            if (trancheTarget > trancheAccepted) {
+                uint256 amount = trancheTarget - trancheAccepted;
+                if (amount > amountLeft) amount = amountLeft;
+                trancheAcceptedAmounts[k] = amount;
+                acceptedPerTranche[k] = trancheAccepted + amount;
+                amountLeft -= amount;
+            }
+        }
+
+        // 2b. the rounding remainder to the first tranches with room left
+        for (uint256 k = requestTrancheIndex; k < groupAcceptedAmounts.length && amountLeft > 0; ++k) {
+            uint256 trancheAccepted = acceptedPerTranche[k];
+            if (groupAcceptedAmounts[k] > trancheAccepted) {
+                uint256 amount = groupAcceptedAmounts[k] - trancheAccepted;
+                if (amount > amountLeft) amount = amountLeft;
+                trancheAcceptedAmounts[k] += amount;
+                acceptedPerTranche[k] = trancheAccepted + amount;
+                amountLeft -= amount;
+            }
+        }
+    }
+
+    /**
+     * @dev Accepts the pro-rata part of a withdrawal request. Whatever is not accepted remains pending.
+     * F3: the asset value paid for one priority never exceeds the step-3 accepted amount for that priority. The
+     * running total persists across batches; a request that would cross the budget is reduced to the budget left
+     * (rounding down), so the last requests of the priority absorb the rounding and keep the rest pending.
+     */
     function _processAcceptedWithdrawal(
         uint256 userRequestNftId,
         WithdrawalNftDetails memory withdrawalNftDetails,
@@ -256,6 +316,14 @@ abstract contract AcceptedRequestsExecution is IAcceptedRequestsExecution {
             }
         } else if (acceptedWithdrawalShares > 0) {
             acceptedAssetValue = tranche.convertToAssets(acceptedWithdrawalShares);
+
+            // hard cap: the payouts of a priority never exceed its accepted amount (F3)
+            uint256 assetBudgetLeft = totalAcceptedAmount - assetValuePerPriority[priority];
+            if (acceptedAssetValue > assetBudgetLeft) {
+                // shares and assets both round down, so the reduced payout is at most the budget left
+                acceptedWithdrawalShares = tranche.convertToShares(assetBudgetLeft);
+                acceptedAssetValue = tranche.convertToAssets(acceptedWithdrawalShares);
+            }
         }
 
         if (acceptedWithdrawalShares > 0) {

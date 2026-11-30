@@ -8,6 +8,7 @@ import "../interfaces/lendingPool/ILendingPoolErrors.sol";
 import "../interfaces/lendingPool/IFixedTermDeposit.sol";
 import "../interfaces/lendingPool/ILendingPoolManager.sol";
 import "../interfaces/lendingPool/ILendingPoolTranche.sol";
+import "../interfaces/lendingPool/ILendingPoolStoppable.sol";
 import "../interfaces/clearing/IClearingCoordinator.sol";
 import "../interfaces/ISystemVariables.sol";
 import {TaskStatus} from "../interfaces/clearing/IClearingStepsData.sol";
@@ -187,7 +188,8 @@ contract FixedTermDeposit is Initializable, IFixedTermDeposit {
 
     /**
      * @notice Verify the fixed term deposit parameters.
-     * @dev Revert if the parameters are invalid.
+     * @dev Revert if the parameters are invalid, including when the tranche has no minimum deposit
+     * (`FixedTermDepositNoMinimum`). Called when a fixed-term deposit is requested and on a manual lock.
      * @param user User address.
      * @param lendingPool Lending pool address.
      * @param tranche Tranche address.
@@ -213,6 +215,11 @@ contract FixedTermDeposit is Initializable, IFixedTermDeposit {
         if (fixedTermDepositConfig.tranche != tranche) {
             revert InvalidTrancheForFixedTermDeposit(lendingPool, configId, fixedTermDepositConfig.tranche, tranche);
         }
+
+        // a fixed term needs a minimum deposit: without one the automatic lock at clearing is always skipped, so the
+        // request is refused up front instead of quietly becoming a flexible position
+        (uint256 minDepositAmount,) = ILendingPool(lendingPool).trancheConfigurationDepositLimits(tranche);
+        if (minDepositAmount == 0) revert FixedTermDepositNoMinimum(lendingPool, tranche);
     }
 
     /* ========== EXTERNAL MUTATIVE FUNCTIONS ========== */
@@ -344,36 +351,67 @@ contract FixedTermDeposit is Initializable, IFixedTermDeposit {
         verifyFixedDepositId(lendingPool, fixedTermDepositId)
         verifyClearingNotPending(lendingPool)
     {
-        uint256 lendingPoolFixedTermDepositIdsLength = _lendingPoolFixedTermDepositIds[lendingPool].length;
-        if (
-            arrayIndex >= lendingPoolFixedTermDepositIdsLength
-                || _lendingPoolFixedTermDepositIds[lendingPool][arrayIndex] != fixedTermDepositId
-        ) {
-            for (uint256 i; i < lendingPoolFixedTermDepositIdsLength; ++i) {
-                if (_lendingPoolFixedTermDepositIds[lendingPool][i] == fixedTermDepositId) {
-                    arrayIndex = i;
-                    break;
-                }
-            }
+        _endFixedTermDepositById(lendingPool, fixedTermDepositId, arrayIndex);
+    }
+
+    /**
+     * @notice Exit a fixed term deposit of a stopped lending pool.
+     * @dev Called through the lending pool manager by the lender who owns the lock.
+     * A stopped pool pays no interest, so the lock has nothing left to earn: the lender receives exactly the locked
+     * tranche shares, with no penalty and no premium. Interest already applied by completed clearings stays applied.
+     * Allowed at any time except while the fixed term step (clearing step 1) of the pool is half processed, because
+     * removing a lock moves another lock inside the array that step iterates.
+     * @param user Lender that owns the lock.
+     * @param lendingPool Lending pool address.
+     * @param fixedTermDepositId Id of the fixed term deposit.
+     * @param arrayIndex Index of the fixed term deposit in the array (a hint; searched when wrong).
+     */
+    function exitStoppedPoolFixedTermDeposit(
+        address user,
+        address lendingPool,
+        uint256 fixedTermDepositId,
+        uint256 arrayIndex
+    )
+        external
+        onlyLendingPoolManager
+        verifyFixedDepositId(lendingPool, fixedTermDepositId)
+        verifyFixedDepositUser(user, lendingPool, fixedTermDepositId)
+    {
+        if (!_isLendingPoolStopped(lendingPool)) {
+            revert ILendingPoolErrors.LendingPoolIsNotStopped();
         }
 
-        UserLendingPoolFixedTermDeposit memory deposit =
-            _lendingPoolFixedTermDepositFromArrayIndex(lendingPool, arrayIndex);
+        uint256 clearingEpoch = _clearingCoordinator.nextLendingPoolClearingEpoch(lendingPool);
+        if (_fixedTermDepositsClearingPerEpoch[lendingPool][clearingEpoch].status == TaskStatus.PENDING) {
+            revert ILendingPoolErrors.ClearingIsPending();
+        }
 
-        FixedTermDepositConfig memory depositConfig =
-            _lendingPoolFixedTermDepositConfigurations[lendingPool][deposit.fixedTermDepositConfigId];
-        _endFixedTermDeposit(deposit, lendingPool, depositConfig.tranche, arrayIndex);
+        _endFixedTermDepositById(lendingPool, fixedTermDepositId, arrayIndex);
     }
 
     /**
      * @notice Lock a fixed term deposit automatically.
      * @dev This should only be called by the pending pool contract during the clearing process when user deposit is accepted.
+     * The lock starts at the epoch being cleared, which is the epoch its shares are created in: it is paid the fixed
+     * rate for the next `epochLockDuration` clearings. A deposit request that waited through a late clearing and is
+     * accepted in a later epoch therefore still gets its full term. The part of a request a clearing does not accept is
+     * rejected and refunded: it is never carried to the next clearing.
+     * Zero shares (a dust acceptance that rounds down) create no lock, without reverting the clearing.
+     * Shares worth less than `requestMinimumDepositAmount`, the tranche minimum the request was checked against when it
+     * was made, create no lock either (REFIX-2, D-2), without reverting the clearing: the accepted shares stay with the
+     * lender as flexible shares and `FixedTermDepositAutoLockSkipped` is emitted. Step 4 can accept any part of a
+     * request (pro-rata acceptance, split over target tranches), so the floor keeps every automatic lock worth at least
+     * a minimum-sized deposit. The live minimum is not read: a change of the tranche minimum after the request (to any
+     * value, zero included) does not change whether its accepted shares are locked, and every lender of a clearing is
+     * judged by the rule of their own request. A request made before the upgrade carries zero: no floor applies, as
+     * under the code it was made with.
      * @param user User address.
      * @param lendingPool Lending pool address.
      * @param tranche Tranche address.
      * @param trancheShares Amount of tranche shares to lock.
      * @param configId Id of the fixed term deposit configuration.
-     * @param epochNumber Epoch number.
+     * @param requestMinimumDepositAmount Tranche minimum deposit amount the request was checked against.
+     * The sixth parameter (epoch number of the deposit request) is kept for the interface and not used.
      */
     function lockFixedTermDepositAutomatically(
         address user,
@@ -381,15 +419,40 @@ contract FixedTermDeposit is Initializable, IFixedTermDeposit {
         address tranche,
         uint256 trancheShares,
         uint256 configId,
-        uint256 epochNumber
+        uint256, /* epochNumber */
+        uint256 requestMinimumDepositAmount
     ) external verifyPendingPool(lendingPool, msg.sender) {
-        _lockFixTermDeposit(user, lendingPool, tranche, trancheShares, configId, epochNumber);
+        if (trancheShares == 0) return;
+
+        // checked before the floor so a stopped pool still reverts, as before
+        if (_isLendingPoolStopped(lendingPool)) revert ILendingPoolErrors.LendingPoolIsStopped();
+
+        if (_skipAutoLockBelowMinimum(user, lendingPool, tranche, trancheShares, configId, requestMinimumDepositAmount))
+        {
+            return;
+        }
+
+        _lockFixTermDeposit(
+            user,
+            lendingPool,
+            tranche,
+            trancheShares,
+            configId,
+            _clearingCoordinator.nextLendingPoolClearingEpoch(lendingPool)
+        );
     }
 
     /**
      * @notice Lock a fixed term deposit manually.
      * @dev This is called by the user to manually lock already owned tranche shares for a fixed term deposit.
-     * Cannot be called during clearing time.
+     * Cannot be called while the pool's clearing is pending, so the current epoch's clearing has either not started
+     * or has ended. The lock starts at the current epoch and is paid the fixed rate only from the next epoch's clearing
+     * on, for `epochLockDuration` clearings: the epochs it is locked for the whole of.
+     * Reverts in a stopped pool (checked first), for zero shares, when the tranche's minimum deposit amount is zero
+     * (fail closed: no floor configured), and for shares worth less than that minimum at lock time. The minimum bounds the number of locks a given amount of capital can add to the per-clearing loop; it
+     * applies to the whole lock, also when it is the lender's entire position. The value is `previewMint(shares)`,
+     * the asset amount the shares stand for rounded up, as on the automatic path (L-FT2): a position of exactly the
+     * minimum can be locked.
      * @param user User address.
      * @param lendingPool Lending pool address.
      * @param tranche Tranche address.
@@ -403,7 +466,23 @@ contract FixedTermDeposit is Initializable, IFixedTermDeposit {
         uint256 trancheShares,
         uint256 configId
     ) external onlyLendingPoolManager verifyTranche(lendingPool, tranche) verifyClearingNotPending(lendingPool) {
+        if (_isLendingPoolStopped(lendingPool)) revert ILendingPoolErrors.LendingPoolIsStopped();
+
         verifyFixedTermDepositParameters(user, lendingPool, tranche, configId);
+
+        if (trancheShares == 0) {
+            revert FixedTermDepositZeroShares(lendingPool);
+        }
+
+        (uint256 minDepositAmount,) = ILendingPool(lendingPool).trancheConfigurationDepositLimits(tranche);
+        if (minDepositAmount == 0) {
+            revert FixedTermDepositNoMinimum(lendingPool, tranche);
+        }
+        uint256 lockAssets = ILendingPoolTranche(tranche).previewMint(trancheShares);
+        if (lockAssets < minDepositAmount) {
+            revert FixedTermDepositBelowMinimum(lendingPool, tranche, minDepositAmount, lockAssets);
+        }
+
         _lockFixTermDeposit(user, lendingPool, tranche, trancheShares, configId, _systemVariables.currentEpochNumber());
     }
 
@@ -412,6 +491,10 @@ contract FixedTermDeposit is Initializable, IFixedTermDeposit {
      * @dev This should only be called by the clearing coordinator.
      * Calls lending pool to apply the fixed rate interests to the fixed term deposits.
      * Lending pool calculated the difference of the base interest rate and the fixed rate interest and mints or burns tranche shares accordingly.
+     * Rule (F7): the clearing of epoch `t` applies the fixed rate to a lock only if
+     * `epochLockNumber < t <= epochUnlockNumber`, i.e. for the epochs the lock was held for the whole of. A lock is
+     * therefore paid exactly `epochLockDuration` times, whether it was made automatically or manually.
+     * Rule (F1): in a stopped pool no fixed rate difference is applied; matured locks are still released.
      * @param lendingPool Lending pool address.
      * @param targetEpoch Epoch number to apply the interests.
      * @param batchSize Amount of fixed term deposits to process in this transaction.
@@ -446,68 +529,11 @@ contract FixedTermDeposit is Initializable, IFixedTermDeposit {
             i = nextIndexToProcess;
         }
 
-        uint256[] storage depositIds = _lendingPoolFixedTermDepositIds[lendingPool];
+        // a stopped pool pays no interest of any kind: locks are only released at maturity
+        bool isStopped = _isLendingPoolStopped(lendingPool);
 
         while (i >= endingIndexInclusive) {
-            UserLendingPoolFixedTermDeposit memory deposit = _lendingPoolFixedTermDepositFromArrayIndex(lendingPool, i);
-
-            FixedTermDepositConfig memory depositConfig =
-                _lendingPoolFixedTermDepositConfigurations[lendingPool][deposit.fixedTermDepositConfigId];
-
-            // user locked tranche shares
-            uint256 trancheShares = deposit.trancheShares;
-
-            uint256 trancheBalanceBefore = ILendingPoolTranche(depositConfig.tranche).balanceOf(address(this));
-
-            ILendingPool(lendingPool)
-                .applyFixedRateInterests(
-                    deposit.user, depositConfig.tranche, trancheShares, depositConfig.epochInterestRate, targetEpoch
-                );
-
-            uint256 trancheBalanceAfter = ILendingPoolTranche(depositConfig.tranche).balanceOf(address(this));
-
-            uint256 userTrancheSharesAfter = trancheShares;
-            if (trancheBalanceAfter > trancheBalanceBefore) {
-                // add tranche shares to the user lock
-
-                userTrancheSharesAfter = trancheShares + trancheBalanceAfter - trancheBalanceBefore;
-            } else if (trancheBalanceAfter < trancheBalanceBefore) {
-                // remove tranche shares from the user lock
-                uint256 trancheSharesToReturn = trancheBalanceBefore - trancheBalanceAfter;
-
-                if (trancheSharesToReturn > trancheShares) {
-                    // revert cannot burn more shares that the user deposit owns
-                    // this should never happen
-                    revert BadFixedTermDepositSharesBurned(
-                        lendingPool, depositIds[i], trancheSharesToReturn, trancheShares
-                    );
-                }
-
-                userTrancheSharesAfter = trancheShares - trancheSharesToReturn;
-            }
-
-            if (trancheShares != userTrancheSharesAfter) {
-                // update user locked tranche shares
-                _lendingPoolFixedTermDepositIdToLock[lendingPool][depositIds[i]].trancheShares = userTrancheSharesAfter;
-
-                emit FixedTermDepositInterestApplied(lendingPool, depositIds[i], targetEpoch, userTrancheSharesAfter);
-            }
-
-            // check if the locked time has expired
-            if (deposit.epochUnlockNumber <= targetEpoch) {
-                // update memory deposit with the new tranche shares
-                deposit.trancheShares = userTrancheSharesAfter;
-                _endFixedTermDeposit(deposit, lendingPool, depositConfig.tranche, i);
-
-                // check if the user has signaled to withdraw
-                if (deposit.withdrawRequested && userTrancheSharesAfter > 0) {
-                    // request a priority withdraw
-                    IPendingPool(ILendingPool(lendingPool).pendingPool())
-                        .requestPriorityWithdrawal(
-                            deposit.user, depositConfig.tranche, userTrancheSharesAfter, targetEpoch
-                        );
-                }
-            }
+            _processFixedTermDeposit(lendingPool, i, targetEpoch, isStopped);
 
             // if we've processed all requests, we can end the task
             if (i == 0) {
@@ -607,6 +633,28 @@ contract FixedTermDeposit is Initializable, IFixedTermDeposit {
 
     /* ========== INTERNAL MUTATIVE FUNCTIONS ========== */
 
+    /// @dev REFIX-2, D-2: true (and emits `FixedTermDepositAutoLockSkipped`) if the automatic lock would be worth less
+    /// than the minimum the request was checked against. Zero (a request made before the upgrade) is no floor. The
+    /// value is the asset amount the shares were minted for, rounded up, so a deposit of exactly the minimum is not
+    /// lost to the share conversion's rounding.
+    function _skipAutoLockBelowMinimum(
+        address user,
+        address lendingPool,
+        address tranche,
+        uint256 trancheShares,
+        uint256 configId,
+        uint256 requestMinimumDepositAmount
+    ) private returns (bool) {
+        if (requestMinimumDepositAmount == 0) return false;
+        uint256 lockAssets = ILendingPoolTranche(tranche).previewMint(trancheShares);
+        if (lockAssets >= requestMinimumDepositAmount) return false;
+
+        emit FixedTermDepositAutoLockSkipped(
+            user, lendingPool, tranche, configId, trancheShares, lockAssets, requestMinimumDepositAmount
+        );
+        return true;
+    }
+
     function _lockFixTermDeposit(
         address user,
         address lendingPool,
@@ -615,6 +663,10 @@ contract FixedTermDeposit is Initializable, IFixedTermDeposit {
         uint256 configId,
         uint256 epochNumber
     ) private {
+        if (_isLendingPoolStopped(lendingPool)) {
+            revert ILendingPoolErrors.LendingPoolIsStopped();
+        }
+
         ILendingPoolTranche(tranche).transferFrom(user, address(this), trancheShares);
 
         uint256 epochLockEnd =
@@ -639,6 +691,69 @@ contract FixedTermDeposit is Initializable, IFixedTermDeposit {
         );
     }
 
+    /// @dev Clearing step 1 for the lock at `i`: fixed rate difference (F1, F7 rules), then release at maturity.
+    function _processFixedTermDeposit(address lendingPool, uint256 i, uint256 targetEpoch, bool isStopped) private {
+        uint256[] storage depositIds = _lendingPoolFixedTermDepositIds[lendingPool];
+
+        UserLendingPoolFixedTermDeposit memory deposit = _lendingPoolFixedTermDepositFromArrayIndex(lendingPool, i);
+
+        FixedTermDepositConfig memory depositConfig =
+            _lendingPoolFixedTermDepositConfigurations[lendingPool][deposit.fixedTermDepositConfigId];
+
+        // user locked tranche shares
+        uint256 trancheShares = deposit.trancheShares;
+
+        uint256 trancheBalanceBefore = ILendingPoolTranche(depositConfig.tranche).balanceOf(address(this));
+
+        if (!isStopped && _isFixedRateEpoch(deposit, targetEpoch)) {
+            ILendingPool(lendingPool)
+                .applyFixedRateInterests(
+                    deposit.user, depositConfig.tranche, trancheShares, depositConfig.epochInterestRate, targetEpoch
+                );
+        }
+
+        uint256 trancheBalanceAfter = ILendingPoolTranche(depositConfig.tranche).balanceOf(address(this));
+
+        uint256 userTrancheSharesAfter = trancheShares;
+        if (trancheBalanceAfter > trancheBalanceBefore) {
+            // add tranche shares to the user lock
+
+            userTrancheSharesAfter = trancheShares + trancheBalanceAfter - trancheBalanceBefore;
+        } else if (trancheBalanceAfter < trancheBalanceBefore) {
+            // remove tranche shares from the user lock
+            uint256 trancheSharesToReturn = trancheBalanceBefore - trancheBalanceAfter;
+
+            if (trancheSharesToReturn > trancheShares) {
+                // revert cannot burn more shares that the user deposit owns
+                // this should never happen
+                revert BadFixedTermDepositSharesBurned(lendingPool, depositIds[i], trancheSharesToReturn, trancheShares);
+            }
+
+            userTrancheSharesAfter = trancheShares - trancheSharesToReturn;
+        }
+
+        if (trancheShares != userTrancheSharesAfter) {
+            // update user locked tranche shares
+            _lendingPoolFixedTermDepositIdToLock[lendingPool][depositIds[i]].trancheShares = userTrancheSharesAfter;
+
+            emit FixedTermDepositInterestApplied(lendingPool, depositIds[i], targetEpoch, userTrancheSharesAfter);
+        }
+
+        // check if the locked time has expired
+        if (deposit.epochUnlockNumber <= targetEpoch) {
+            // update memory deposit with the new tranche shares
+            deposit.trancheShares = userTrancheSharesAfter;
+            _endFixedTermDeposit(deposit, lendingPool, depositConfig.tranche, i);
+
+            // check if the user has signaled to withdraw
+            if (deposit.withdrawRequested && userTrancheSharesAfter > 0) {
+                // request a priority withdraw
+                IPendingPool(ILendingPool(lendingPool).pendingPool())
+                    .requestPriorityWithdrawal(deposit.user, depositConfig.tranche, userTrancheSharesAfter, targetEpoch);
+            }
+        }
+    }
+
     function _initializeLendingPoolFixedTermDepositsProcessing(address lendingPool, uint256 targetEpoch) private {
         uint256 totalFixedTermDeposits = _lendingPoolFixedTermDepositIds[lendingPool].length;
 
@@ -652,6 +767,28 @@ contract FixedTermDeposit is Initializable, IFixedTermDeposit {
             }
             fixedTermDepositsEpoch.status = TaskStatus.PENDING;
         }
+    }
+
+    function _endFixedTermDepositById(address lendingPool, uint256 fixedTermDepositId, uint256 arrayIndex) private {
+        uint256 lendingPoolFixedTermDepositIdsLength = _lendingPoolFixedTermDepositIds[lendingPool].length;
+        if (
+            arrayIndex >= lendingPoolFixedTermDepositIdsLength
+                || _lendingPoolFixedTermDepositIds[lendingPool][arrayIndex] != fixedTermDepositId
+        ) {
+            for (uint256 i; i < lendingPoolFixedTermDepositIdsLength; ++i) {
+                if (_lendingPoolFixedTermDepositIds[lendingPool][i] == fixedTermDepositId) {
+                    arrayIndex = i;
+                    break;
+                }
+            }
+        }
+
+        UserLendingPoolFixedTermDeposit memory deposit =
+            _lendingPoolFixedTermDepositFromArrayIndex(lendingPool, arrayIndex);
+
+        FixedTermDepositConfig memory depositConfig =
+            _lendingPoolFixedTermDepositConfigurations[lendingPool][deposit.fixedTermDepositConfigId];
+        _endFixedTermDeposit(deposit, lendingPool, depositConfig.tranche, arrayIndex);
     }
 
     function _endFixedTermDeposit(
@@ -719,6 +856,19 @@ contract FixedTermDeposit is Initializable, IFixedTermDeposit {
         } else {
             isTooLate = true;
         }
+    }
+
+    /// @dev F7: the clearing of `targetEpoch` pays the fixed rate only for an epoch the lock was held for the whole of.
+    function _isFixedRateEpoch(UserLendingPoolFixedTermDeposit memory deposit, uint256 targetEpoch)
+        private
+        pure
+        returns (bool)
+    {
+        return deposit.epochLockNumber < targetEpoch && targetEpoch <= deposit.epochUnlockNumber;
+    }
+
+    function _isLendingPoolStopped(address lendingPool) private view returns (bool) {
+        return ILendingPoolStoppable(lendingPool).isLendingPoolStopped();
     }
 
     function _verifyConfigId(address lendingPool, uint256 configId) private view {

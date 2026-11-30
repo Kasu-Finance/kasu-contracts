@@ -13,6 +13,7 @@ import "../interfaces/ISystemVariables.sol";
 import "../interfaces/IFeeManager.sol";
 import "./LendingPoolStoppable.sol";
 import "../AssetFunctionsBase.sol";
+import "./ClaimableAssets.sol";
 import "../Constants.sol";
 import "../../shared/AddressLib.sol";
 import "../../shared/CommonErrors.sol";
@@ -25,6 +26,16 @@ import "../../shared/CommonErrors.sol";
 struct FutureTrancheInterestRates {
     uint256 epoch;
     uint256 interestRate;
+}
+
+/**
+ * @notice The performance fee a clearing charged on a tranche's interest for an epoch.
+ * @custom:member fee The fee, denominated in FULL_PERCENT.
+ * @custom:member isSet True once the epoch's base-interest step has written the snapshot.
+ */
+struct PerformanceFeeSnapshot {
+    uint16 fee;
+    bool isSet;
 }
 
 /**
@@ -41,7 +52,14 @@ struct FutureTrancheInterestRates {
  * New deposits mint new tokens to the tranches.
  * Withdrawals burn tokens from the tranches and the lending pool and transfer asset of the same amount back to the user.
  */
-contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILendingPoolErrors, LendingPoolStoppable {
+contract LendingPool is
+    ILendingPool,
+    ERC20Upgradeable,
+    AssetFunctionsBase,
+    ClaimableAssets,
+    ILendingPoolErrors,
+    LendingPoolStoppable
+{
     /// @notice System variables contract.
     ISystemVariables private immutable _systemVariables;
     /// @notice Lending pool manager address.
@@ -75,6 +93,20 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
     uint256 public firstLossCapital;
     /// @notice The id of the next reported loss.
     uint256 public nextLossId;
+
+    /// @dev user => withdrawal payout held after the transfer to the user failed during clearing (F2).
+    /// Appended after all existing state variables: storage layout is append-only.
+    mapping(address user => uint256 amount) private _claimableAssets;
+
+    /// @dev tranche => epoch => performance fee charged on the tranche's interest of that epoch. Written by the
+    /// base-interest step (`applyInterests`); read by every fixed-rate step of the same epoch. Appended after all
+    /// existing state variables: storage layout is append-only.
+    mapping(address tranche => mapping(uint256 epoch => PerformanceFeeSnapshot)) private _performanceFeeSnapshots;
+
+    /// @dev Sum of `_claimableAssets` over all users: the assets held for lenders, which no outflow may spend
+    /// (REFIX-1). Appended after all existing state variables: storage layout is append-only. Starts at zero on
+    /// upgrade, which is exact because `_claimableAssets` ships in the same release.
+    uint256 private _totalClaimableAssetsAmount;
 
     /* ========== CONSTRUCTOR ========== */
 
@@ -206,6 +238,18 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
     }
 
     /**
+     * @notice Returns the performance fee the clearing of `epoch` charged on the interest of `tranche`.
+     * @param tranche The tranche address.
+     * @param epoch The epoch number.
+     * @return fee The fee, denominated in FULL_PERCENT (0 when not set).
+     * @return isSet False if the base-interest step of that epoch has not run under this implementation.
+     */
+    function performanceFeeSnapshot(address tranche, uint256 epoch) external view returns (uint256 fee, bool isSet) {
+        PerformanceFeeSnapshot memory snapshot = _performanceFeeSnapshots[tranche][epoch];
+        return (snapshot.fee, snapshot.isSet);
+    }
+
+    /**
      * @notice Returns the lending pool address info.
      * @return Lending pool address info.
      */
@@ -287,10 +331,12 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
 
     /**
      * @notice Returns the available funds of the lending pool.
+     * @dev The booked available amount (pool token supply minus the owed amount), capped by the asset balance that is
+     * not held for lenders. Never reverts.
      * @return The available funds of the lending pool in the underlying asset.
      */
-    function availableFunds() public view returns (uint256) {
-        return totalSupply() - userOwedAmount;
+    function availableFunds() external view returns (uint256) {
+        return _freeFunds();
     }
 
     /**
@@ -392,10 +438,14 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
      * Burns tranche shares from the user.
      * Burns the lending pool token.
      * Transfers the assets from the tranche to the user.
+     * If the transfer to the user fails (e.g. the asset blocks the user), the assets stay in this contract as the
+     * user's claimable balance and the withdrawal is still booked, so one lender cannot stop the clearing (F2).
+     * Reverts with `WithdrawalExceedsAvailableFunds` before any share is burned if the payout exceeds the available
+     * funds (REFIX-1): a payout is never held without cash behind it and never spends cash held for another lender.
      * @param tranche The tranche address.
      * @param user The user address.
      * @param acceptedShares The amount of the withdrawal that is accepted.
-     * @return assetAmount The amount of the underlying asset that is withdrawn and transferred to the user.
+     * @return assetAmount The amount of the underlying asset that is withdrawn and paid or held for the user.
      */
     function acceptWithdrawal(address tranche, address user, uint256 acceptedShares)
         external
@@ -403,16 +453,16 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
         verifyTranche(tranche)
         returns (uint256 assetAmount)
     {
-        // transfer lending pool tokens from tranche to lending pool and burn tranche shares
-        assetAmount = ILendingPoolTranche(tranche).redeem(acceptedShares, address(this), msg.sender);
+        // transfer lending pool tokens from tranche to lending pool and burn tranche shares, only if free funds cover it
+        assetAmount = _redeemFromFreeFunds(tranche, acceptedShares, msg.sender);
         // inform tranche user shares were redeemed.
         ILendingPoolTranche(tranche).removeUserActiveShares(user, acceptedShares);
 
         // burn the lending pool token
         _burn(address(this), assetAmount);
 
-        // transfer usdc to the user
-        _transferAssets(user, assetAmount);
+        // transfer usdc to the user, or hold it for the user to claim if the transfer fails
+        _payOrHoldAssets(user, assetAmount);
 
         emit WithdrawalAccepted(user, tranche, acceptedShares, assetAmount);
     }
@@ -423,6 +473,9 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
      * Applies the interests to the lending pool tranches.
      * Mints the lending pool tokens to the tranches.
      * Increases the owed amount by the interest amount.
+     * The performance fee of each tranche is `SystemVariables.performanceFeeForEpoch(pool, tranche, epoch)`: the
+     * fee in force for the epoch being cleared (the target epoch), also when the clearing runs late. It is
+     * snapshotted per (tranche, epoch) here and the fixed-rate steps of the same clearing use the snapshot.
      * @param epoch The epoch number for which the interests are applied.
      */
     function applyInterests(uint256 epoch) external onlyClearingCoordinator {
@@ -438,6 +491,7 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
      * @dev This function is called by the fixed term deposit contract during the clearing.
      * Applies the fixed rate interests to the lending pool tranches.
      * Calculated the difference between the fixed rate and the current base rate and applies the difference.
+     * A stopped pool applies nothing (F1): after `stop` no interest of any kind accrues or moves between lenders.
      * @param user The user address.
      * @param tranche The tranche address.
      * @param trancheShares The amount of the tranche shares.
@@ -451,6 +505,8 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
         uint256 interestRate,
         uint256 epoch
     ) external onlyFixedTermDeposit {
+        if (_isLendingPoolStopped()) return;
+
         _applyFixedRateInterests(user, tranche, trancheShares, interestRate, epoch);
     }
 
@@ -460,7 +516,7 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
      * Called by the clearing coordinator at the end of the clearing.
      */
     function payOwedFees() external onlyClearingCoordinator {
-        uint256 availableAmount = availableFunds();
+        uint256 availableAmount = _freeFunds();
 
         // pay up to the owed fees amount
         uint256 feesPaid = _payFees(availableAmount);
@@ -595,7 +651,7 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
         verifyLossId(lossId)
     {
         _transferAssetsFrom(msg.sender, address(this), amount);
-        _approveAsset(tranche, amount);
+        _approveFreeAssets(tranche, amount);
         ILendingPoolTranche(tranche).repayLoss(lossId, amount);
     }
 
@@ -642,11 +698,13 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
             revert WithdrawAmountCantBeGreaterThanFirstLostCapital(withdrawAmount, firstLossCapital);
         }
 
+        _verifyFreeFunds(withdrawAmount);
+
         firstLossCapital -= withdrawAmount;
 
         _burn(address(this), withdrawAmount);
 
-        _transferAssets(withdrawAddress, withdrawAmount);
+        _transferFreeAssets(withdrawAddress, withdrawAmount);
 
         emit FirstLossCapitalWithdrawn(withdrawAmount);
     }
@@ -656,6 +714,8 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
      * @dev Burns tranche shares from the user.
      * Burns the lending pool token.
      * Transfers the assets from the tranche to the user.
+     * Reverts with `WithdrawalExceedsAvailableFunds` before any share is burned if the payout exceeds the available
+     * funds (REFIX-1), so it can never pay out cash held for another lender: repay owed funds first.
      * @param tranche The tranche address.
      * @param user The user address.
      * @param sharesToWithdraw The amount of the shares to withdraw.
@@ -668,8 +728,9 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
         verifyClearingNotPending
         returns (uint256 assetAmount)
     {
-        // transfer lending pool tokens from tranche to lending pool and burn tranche user shares
-        assetAmount = ILendingPoolTranche(tranche).redeem(sharesToWithdraw, address(this), user);
+        // transfer lending pool tokens from tranche to lending pool and burn tranche user shares, only if free funds
+        // cover it
+        assetAmount = _redeemFromFreeFunds(tranche, sharesToWithdraw, user);
         // inform tranche user shares were redeemed.
         ILendingPoolTranche(tranche).removeUserActiveShares(user, sharesToWithdraw);
 
@@ -677,7 +738,7 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
         _burn(address(this), assetAmount);
 
         // transfer usdc to the user
-        _transferAssets(user, assetAmount);
+        _transferFreeAssets(user, assetAmount);
 
         emit ImmediateWithdrawal(user, tranche, sharesToWithdraw, assetAmount);
     }
@@ -741,6 +802,22 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
         returns (uint256 claimedAmount)
     {
         claimedAmount = ILendingPoolTranche(tranche).claimRepaidLoss(user, lossId);
+    }
+
+    /**
+     * @notice Pays the user's held withdrawal assets to the recipient.
+     * @dev The lending pool manager names the user itself on a lender's claim, and another address only on a Kasu
+     * admin redirect.
+     * @param user The lender whose held assets are paid out.
+     * @param recipient The address that receives the assets.
+     * @return claimedAmount The asset amount paid out. Zero if nothing was held for the user.
+     */
+    function claimAssets(address user, address recipient)
+        external
+        onlyLendingPoolManager
+        returns (uint256 claimedAmount)
+    {
+        claimedAmount = _claimHeldAssets(user, recipient);
     }
 
     // #### CONFIG #### //
@@ -882,6 +959,49 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
 
     /* ========== INTERNAL VIEW FUNCTIONS ========== */
 
+    function _claimableAssetsStorage() internal view override returns (mapping(address => uint256) storage) {
+        return _claimableAssets;
+    }
+
+    function _totalClaimableAssets() internal view override returns (uint256) {
+        return _totalClaimableAssetsAmount;
+    }
+
+    function _setTotalClaimableAssets(uint256 total) internal override {
+        _totalClaimableAssetsAmount = total;
+    }
+
+    /**
+     * @dev The one free-cash function of the pool (REFIX-1). The booked available amount (pool token supply minus the
+     * owed amount, zero if the owed amount is larger) capped by the asset balance not held for lenders. Every payout,
+     * draw, fee and availability path reads it. Never reverts.
+     */
+    function _freeFunds() private view returns (uint256) {
+        uint256 supply = totalSupply();
+        uint256 owed = userOwedAmount;
+        uint256 booked;
+        unchecked {
+            booked = supply > owed ? supply - owed : 0;
+        }
+        uint256 freeAssets = _freeAssetBalance();
+        return booked < freeAssets ? booked : freeAssets;
+    }
+
+    function _verifyFreeFunds(uint256 assetAmount) private view {
+        uint256 freeFunds = _freeFunds();
+        if (assetAmount > freeFunds) revert WithdrawalExceedsAvailableFunds(assetAmount, freeFunds);
+    }
+
+    /// @dev Redeems tranche shares into this contract for a payout, after checking that the free funds cover the
+    /// payout. The check runs before the shares are burned; `redeem` returns exactly `previewRedeem` in the same state.
+    function _redeemFromFreeFunds(address tranche, uint256 shares, address owner)
+        private
+        returns (uint256 assetAmount)
+    {
+        _verifyFreeFunds(ILendingPoolTranche(tranche).previewRedeem(shares));
+        assetAmount = ILendingPoolTranche(tranche).redeem(shares, address(this), owner);
+    }
+
     function _trancheConfigurationStorage(address tranche) internal view returns (TrancheConfig storage) {
         return _poolConfiguration.tranches[_trancheIndexUnverified(tranche)];
     }
@@ -927,6 +1047,10 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
     /* ========== INTERNAL MUTATIVE FUNCTIONS ========== */
 
     function _applyTrancheInterest(address tranche, uint256 epoch) internal {
+        // the fee in force for the epoch being cleared; snapshotted for the fixed-rate steps of this clearing
+        uint256 feeRate = _systemVariables.performanceFeeForEpoch(address(this), tranche, epoch);
+        _performanceFeeSnapshots[tranche][epoch] = PerformanceFeeSnapshot({fee: uint16(feeRate), isSet: true});
+
         uint256 trancheAssetBalance = balanceOf(tranche);
         if (trancheAssetBalance == 0) return;
 
@@ -934,7 +1058,7 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
             trancheAssetBalance * _trancheConfigurationStorage(tranche).interestRate / INTEREST_RATE_FULL_PERCENT;
 
         // calculate fees
-        uint256 feesAmount = interestAmount * _systemVariables.performanceFee() / FULL_PERCENT;
+        uint256 feesAmount = interestAmount * feeRate / FULL_PERCENT;
 
         // decrease by the fee percentage
         uint256 userInterestAmount = interestAmount - feesAmount;
@@ -948,6 +1072,7 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
 
         emit InterestApplied(tranche, epoch, userInterestAmount);
         emit FeesOwedIncreased(epoch, feesAmount);
+        emit TrancheInterestAccrued(tranche, epoch, interestAmount, feeRate, feesAmount);
     }
 
     function _applyFixedRateInterests(
@@ -972,7 +1097,8 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
 
             uint256 balanceBeforeBaseInterest = assets * INTEREST_RATE_FULL_PERCENT
                 / (INTEREST_RATE_FULL_PERCENT
-                    + ((baseTrancheInterestRate * (FULL_PERCENT - _systemVariables.performanceFee())) / FULL_PERCENT));
+                    + ((baseTrancheInterestRate * (FULL_PERCENT - _fixedRatePerformanceFee(tranche, epoch)))
+                        / FULL_PERCENT));
 
             balanceAfterFixedInterest = balanceBeforeBaseInterest * fixedInterestRate / INTEREST_RATE_FULL_PERCENT;
             balanceAfterBaseInterest = balanceBeforeBaseInterest * baseTrancheInterestRate / INTEREST_RATE_FULL_PERCENT;
@@ -981,7 +1107,7 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
         if (balanceAfterFixedInterest > balanceAfterBaseInterest) {
             // fixed term yield is higher than base interest - deposit the difference
             uint256 interestAmountDiff = balanceAfterFixedInterest - balanceAfterBaseInterest;
-            uint256 fees = interestAmountDiff * _systemVariables.performanceFee() / FULL_PERCENT;
+            uint256 fees = interestAmountDiff * _fixedRatePerformanceFee(tranche, epoch) / FULL_PERCENT;
             uint256 userInterestAmountDiff = interestAmountDiff - fees;
 
             if (userInterestAmountDiff == 0) return 0;
@@ -995,10 +1121,11 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
 
             emit FixedInterestDiffApplied(user, tranche, epoch, sharesDiff, int256(userInterestAmountDiff));
             emit FeesOwedIncreased(epoch, fees);
+            _emitFixedInterestDiffAccrued(tranche, epoch, user, int256(interestAmountDiff), int256(fees));
         } else if (balanceAfterFixedInterest < balanceAfterBaseInterest) {
             // fixed term yield is lower than base interest - withdraw the difference
             uint256 interestAmountDiff = balanceAfterBaseInterest - balanceAfterFixedInterest;
-            uint256 overpaidFees = interestAmountDiff * _systemVariables.performanceFee() / FULL_PERCENT;
+            uint256 overpaidFees = interestAmountDiff * _fixedRatePerformanceFee(tranche, epoch) / FULL_PERCENT;
             uint256 userInterestAmountDiff = interestAmountDiff - overpaidFees;
 
             uint256 sharesToWithdraw = ILendingPoolTranche(tranche).previewWithdraw(userInterestAmountDiff);
@@ -1020,13 +1147,40 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
 
             emit FixedInterestDiffApplied(user, tranche, epoch, sharesDiff, -int256(userInterestAmountDiff));
             emit FeesOwedDecreased(epoch, overpaidFees);
+            _emitFixedInterestDiffAccrued(tranche, epoch, user, -int256(interestAmountDiff), -int256(overpaidFees));
         }
+    }
+
+    /// @dev Per-tranche accrual event of a fixed-rate difference (gross, fee rate and fee; negative for a claw-back).
+    /// Separate function to stay within the stack limit of the non-IR build.
+    function _emitFixedInterestDiffAccrued(
+        address tranche,
+        uint256 epoch,
+        address user,
+        int256 grossInterestDiff,
+        int256 feeAmountDiff
+    ) private {
+        emit TrancheFixedInterestDiffAccrued(
+            tranche, epoch, user, grossInterestDiff, _fixedRatePerformanceFee(tranche, epoch), feeAmountDiff
+        );
+    }
+
+    /// @dev The performance fee the fixed-rate difference of `tranche` for `epoch` is charged at: the fee the
+    /// base-interest step of the same epoch charged (the snapshot), never the live value. The base-interest balance is
+    /// backed out with this fee, so it must be the one the base step used. No snapshot exists only for an epoch whose
+    /// base step ran under the previous implementation (upgrade between the clearing's first transaction and step 1);
+    /// that step charged the global fee then in force, which is `performanceFeeForEpoch` for that epoch (no override
+    /// exists before the upgrade and every later change starts in a later epoch).
+    function _fixedRatePerformanceFee(address tranche, uint256 epoch) private view returns (uint256) {
+        PerformanceFeeSnapshot memory snapshot = _performanceFeeSnapshots[tranche][epoch];
+        if (snapshot.isSet) return snapshot.fee;
+        return _systemVariables.performanceFeeForEpoch(address(this), tranche, epoch);
     }
 
     function _draw(uint256 drawAmount) private {
         if (drawAmount == 0) return;
 
-        uint256 availableAmount = availableFunds();
+        uint256 availableAmount = _freeFunds();
         if (availableAmount < drawAmount) {
             revert DrawAmountCantBeGreaterThanAvailableAmount(drawAmount, availableAmount);
         }
@@ -1041,7 +1195,7 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
             _updateDesiredDrawAmount(0);
         }
 
-        _transferAssets(_poolConfiguration.drawRecipient, drawAmount);
+        _transferFreeAssets(_poolConfiguration.drawRecipient, drawAmount);
     }
 
     function _payFees(uint256 amount) private returns (uint256 feesPaid) {
@@ -1057,7 +1211,7 @@ contract LendingPool is ILendingPool, ERC20Upgradeable, AssetFunctionsBase, ILen
             }
         }
 
-        _approveAsset(address(_feeManager), feesPaid);
+        _approveFreeAssets(address(_feeManager), feesPaid);
         _feeManager.emitFees(feesPaid);
 
         emit PaidFees(feesPaid);
