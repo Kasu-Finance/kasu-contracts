@@ -82,6 +82,23 @@ contract LendingPoolTranche is ILendingPoolTranche, ERC4626Upgradeable, LendingP
     }
 
     /**
+     * @notice Whether the user is in the tranche users array (receives loss receipt tokens).
+     * @param user The address of the user.
+     * @return True if the user is listed.
+     */
+    function isTrancheUser(address user) external view returns (bool) {
+        return _isTrancheUser(user);
+    }
+
+    /**
+     * @notice Number of users in the tranche users array.
+     * @return The number of listed users.
+     */
+    function trancheUserCount() external view returns (uint256) {
+        return _trancheUsers.length;
+    }
+
+    /**
      * @notice Returns the maximum amount of assets that can be reported as a loss.
      * @return maxLossAmount The maximum amount of assets that can be reported as a loss.
      */
@@ -96,29 +113,58 @@ contract LendingPoolTranche is ILendingPoolTranche, ERC4626Upgradeable, LendingP
      * @dev Lending pool should call this function right after redeem.
      * If user has no shares left, they are removed from the trancheUsers array
      * and the userManager is updated.
+     * A zero-share call is a no-op: a user can only leave the tranche when their shares go from non-zero to zero.
+     * Without this guard, a zero-share redeem for a user holding no shares (e.g. `forceImmediateWithdrawal` with 0)
+     * removed the user a second time and evicted whichever user sat at index 0.
      * @param user The address of the user.
      * @param shares The amount of shares that were redeemed.
      */
     function removeUserActiveShares(address user, uint256 shares) external onlyOwnLendingPool {
+        if (shares == 0) return;
+
         userActiveShares[user] -= shares;
 
-        // remove user from trancheUsers array if they have no shares
         if (userActiveShares[user] == 0) {
-            // get removing and last user
-            uint256 removingUserIndex = _userArrayIndex[user];
-            uint256 lastUserIndex = _trancheUsers.length - 1;
-            address lastUser = _trancheUsers[lastUserIndex];
-
-            // swap removing user with last user
-            _trancheUsers[removingUserIndex] = lastUser;
-            _trancheUsers.pop();
-
-            // update last and removing user index
-            _userArrayIndex[lastUser] = removingUserIndex;
-            delete _userArrayIndex[user];
+            if (_isTrancheUser(user)) {
+                _removeTrancheUser(user);
+            } else {
+                // missing from the array (earlier desync): never evict someone else
+                emit TrancheUserNotInArray(user);
+            }
 
             _userManager.removeUserActiveTranche(user, address(_ownLendingPool()));
+        } else {
+            // still a holder: heal a missing listing or record on this interaction (both idempotent)
+            if (!_isTrancheUser(user)) {
+                _addTrancheUser(user);
+                emit TrancheUserRestored(user, _userArrayIndex[user]);
+            }
+            _userManager.addUserActiveTranche(user, address(_ownLendingPool()));
         }
+    }
+
+    /**
+     * @notice Re-derives the user's membership of the tranche users array, and the user's active flag in the
+     * user manager, from `userActiveShares`.
+     * @dev Adds a holder missing from the array (the former zero-share removal evicted the user at index 0, and
+     * a missing user receives no loss receipt tokens), and removes a listed user holding no shares.
+     * Permissionless and idempotent: membership is decided by `_isTrancheUser`, the same check every path uses,
+     * so a user can never be listed twice.
+     * @param user The address of the user.
+     */
+    function syncTrancheUser(address user) external notPendingLossMint {
+        bool isHolder = userActiveShares[user] > 0;
+        bool isListed = _isTrancheUser(user);
+
+        if (isHolder && !isListed) {
+            _addTrancheUser(user);
+            emit TrancheUserRestored(user, _userArrayIndex[user]);
+        } else if (!isHolder && isListed) {
+            _removeTrancheUser(user);
+            emit TrancheUserRemoved(user);
+        }
+
+        _userManager.syncUserActiveTrancheFromTranche(user, address(_ownLendingPool()), isHolder);
     }
 
     /**
@@ -126,8 +172,8 @@ contract LendingPoolTranche is ILendingPoolTranche, ERC4626Upgradeable, LendingP
      * @dev Overrides the ERC4626 deposit function.
      * Only the lending pool can call this function.
      * The user receives tranche shares.
-     * If the user had no shares before, they are added to the trancheUsers array
-     * and the userManager is updated.
+     * If the user is not listed, they are added to the trancheUsers array. The userManager record is ensured on
+     * every deposit (idempotent), so a missing record heals on the user's next deposit.
      * @param assets The amount of assets to deposit.
      * @param receiver The receiver address of the tranche shares.
      * @return shares The amount of shares received.
@@ -141,15 +187,17 @@ contract LendingPoolTranche is ILendingPoolTranche, ERC4626Upgradeable, LendingP
     {
         shares = super.deposit(assets, receiver);
 
-        // if user had not shares before, add to the trancheUsers array
-        if (userActiveShares[receiver] == 0) {
-            _userArrayIndex[receiver] = _trancheUsers.length;
-            _trancheUsers.push(receiver);
+        // a zero-share deposit changes nothing
+        if (shares == 0) return shares;
 
-            _userManager.addUserActiveTranche(receiver, address(_ownLendingPool()));
+        if (!_isTrancheUser(receiver)) {
+            _addTrancheUser(receiver);
         }
 
         userActiveShares[receiver] += shares;
+
+        // idempotent: records a first deposit, and heals a missing record on any later one
+        _userManager.addUserActiveTranche(receiver, address(_ownLendingPool()));
     }
 
     /**
@@ -223,6 +271,29 @@ contract LendingPoolTranche is ILendingPoolTranche, ERC4626Upgradeable, LendingP
     }
 
     /* ========== INTERNAL VIEW FUNCTIONS ========== */
+
+    /// @dev The one membership check: a user is listed iff the slot at its recorded index holds it.
+    function _isTrancheUser(address user) private view returns (bool) {
+        uint256 index = _userArrayIndex[user];
+        return index < _trancheUsers.length && _trancheUsers[index] == user;
+    }
+
+    function _addTrancheUser(address user) private {
+        _userArrayIndex[user] = _trancheUsers.length;
+        _trancheUsers.push(user);
+    }
+
+    /// @dev Swap-and-pop. Callers ensure `_isTrancheUser(user)`.
+    function _removeTrancheUser(address user) private {
+        uint256 removingUserIndex = _userArrayIndex[user];
+        address lastUser = _trancheUsers[_trancheUsers.length - 1];
+
+        _trancheUsers[removingUserIndex] = lastUser;
+        _trancheUsers.pop();
+
+        _userArrayIndex[lastUser] = removingUserIndex;
+        delete _userArrayIndex[user];
+    }
 
     function _trancheUsersStorage() internal view override returns (address[] storage) {
         return _trancheUsers;

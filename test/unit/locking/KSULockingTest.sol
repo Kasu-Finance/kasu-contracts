@@ -87,6 +87,8 @@ contract KSULockingTest is LockingTestUtils {
         _lock(alice, 50 ether, lockPeriod30);
         vm.prank(admin);
         _KSULocking.enableFeesForUser(alice);
+        // fees go only to fee shares that are active (past the warm-up) at the emission (REFIX-4)
+        skip(8 days);
 
         // ACT / ASSERT
         vm.startPrank(admin);
@@ -196,10 +198,7 @@ contract KSULockingTest is LockingTestUtils {
 
     function test_lockWithBonusKSU() public {
         // ARRANGE
-        TransparentUpgradeableProxy ksuLockBonusProxy =
-            new TransparentUpgradeableProxy(address(new KSULockBonus()), address(proxyAdmin), "");
-        _KSULockBonus = KSULockBonus(address(ksuLockBonusProxy));
-        _KSULockBonus.initialize(address(_KSULocking), _ksu);
+        _KSULockBonus = _deployKSULockBonus();
         vm.prank(admin);
         _KSULocking.setKSULockBonus(address(_KSULockBonus));
         _addBonusKSU(1000 ether);
@@ -269,6 +268,7 @@ contract KSULockingTest is LockingTestUtils {
         _KSULocking.enableFeesForUser(alice);
 
         _lock(alice, aliceLockAmount, lockPeriod30);
+        _warmUpLocks();
         _emitFees(rewardAmount);
 
         // ASSERT
@@ -300,6 +300,7 @@ contract KSULockingTest is LockingTestUtils {
         _lock(alice, aliceLockAmount, lockPeriod30);
         _lock(bob, bobLockAmount, lockPeriod30);
         _lock(carol, 100 ether, lockPeriod30);
+        _warmUpLocks();
         _emitFees(rewardAmount);
 
         // ACT
@@ -325,6 +326,7 @@ contract KSULockingTest is LockingTestUtils {
         _lock(alice, aliceLockAmountDeposit1, lockPeriod30);
         _lock(bob, bobLockAmountDeposit1, lockPeriod30);
         _lock(carol, 100 ether, lockPeriod30);
+        _warmUpLocks();
         _emitFees(reward1Amount);
 
         uint256 reward2Amount = 1000 * 1e6;
@@ -337,6 +339,7 @@ contract KSULockingTest is LockingTestUtils {
         _lock(alice, aliceLockAmountDeposit2, lockPeriod30);
         _lock(bob, bobLockAmountDeposit2, lockPeriod30);
         _lock(carol, 100 ether, lockPeriod30);
+        _warmUpLocks();
         _emitFees(reward2Amount);
 
         // ACT
@@ -361,6 +364,7 @@ contract KSULockingTest is LockingTestUtils {
         uint256 lockId = _lock(alice, aliceLockAmountDeposit1, lockPeriod30);
         vm.prank(admin);
         _KSULocking.enableFeesForUser(alice);
+        _warmUpLocks();
         _emitFees(reward1Amount);
 
         skip(lockPeriod30);
@@ -416,6 +420,7 @@ contract KSULockingTest is LockingTestUtils {
         _KSULocking.enableFeesForUser(alice);
         _KSULocking.enableFeesForUser(bob);
         vm.stopPrank();
+        _warmUpLocks();
         _emitFees(reward1Amount);
 
         skip(lockPeriod30);
@@ -441,6 +446,7 @@ contract KSULockingTest is LockingTestUtils {
 
         _lock(alice, aliceLockAmountDeposit1, lockPeriod30);
         _lock(bob, bobLockAmountDeposit1, lockPeriod30);
+        _warmUpLocks();
         _emitFees(reward1Amount);
 
         uint256 reward2Amount = 50 * 1e6;
@@ -450,6 +456,7 @@ contract KSULockingTest is LockingTestUtils {
         // ACT
         _lock(alice, aliceLockAmountDeposit2, lockPeriod30);
         _lock(bob, bobLockAmountDeposit2, lockPeriod30);
+        _warmUpLocks();
         _emitFees(reward2Amount);
 
         // ASSERT

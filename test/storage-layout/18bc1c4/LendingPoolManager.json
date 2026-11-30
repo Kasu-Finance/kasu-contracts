@@ -1,0 +1,134 @@
+{
+  "storage": [
+    {
+      "astId": 6832,
+      "contract": "src/core/lendingPool/LendingPoolManager.sol:LendingPoolManager",
+      "label": "__gap",
+      "offset": 0,
+      "slot": "0",
+      "type": "t_array(t_uint256)50_storage"
+    },
+    {
+      "astId": 5040,
+      "contract": "src/core/lendingPool/LendingPoolManager.sol:LendingPoolManager",
+      "label": "_lendingPoolFactory",
+      "offset": 0,
+      "slot": "50",
+      "type": "t_contract(ILendingPoolFactory)4296"
+    },
+    {
+      "astId": 5044,
+      "contract": "src/core/lendingPool/LendingPoolManager.sol:LendingPoolManager",
+      "label": "_kasuAllowList",
+      "offset": 0,
+      "slot": "51",
+      "type": "t_contract(IKasuAllowList)2739"
+    },
+    {
+      "astId": 5048,
+      "contract": "src/core/lendingPool/LendingPoolManager.sol:LendingPoolManager",
+      "label": "_userManager",
+      "offset": 0,
+      "slot": "52",
+      "type": "t_contract(IUserManager)2953"
+    },
+    {
+      "astId": 5052,
+      "contract": "src/core/lendingPool/LendingPoolManager.sol:LendingPoolManager",
+      "label": "_clearingCoordinator",
+      "offset": 0,
+      "slot": "53",
+      "type": "t_contract(IClearingCoordinator)3154"
+    },
+    {
+      "astId": 5058,
+      "contract": "src/core/lendingPool/LendingPoolManager.sol:LendingPoolManager",
+      "label": "lendingPools",
+      "offset": 0,
+      "slot": "54",
+      "type": "t_mapping(t_address,t_struct(LendingPoolDeployment)4276_storage)"
+    }
+  ],
+  "types": {
+    "t_address": {
+      "encoding": "inplace",
+      "label": "address",
+      "numberOfBytes": "20"
+    },
+    "t_array(t_address)dyn_storage": {
+      "encoding": "dynamic_array",
+      "label": "address[]",
+      "numberOfBytes": "32",
+      "base": "t_address"
+    },
+    "t_array(t_uint256)50_storage": {
+      "encoding": "inplace",
+      "label": "uint256[50]",
+      "numberOfBytes": "1600",
+      "base": "t_uint256"
+    },
+    "t_contract(IClearingCoordinator)3154": {
+      "encoding": "inplace",
+      "label": "contract IClearingCoordinator",
+      "numberOfBytes": "20"
+    },
+    "t_contract(IKasuAllowList)2739": {
+      "encoding": "inplace",
+      "label": "contract IKasuAllowList",
+      "numberOfBytes": "20"
+    },
+    "t_contract(ILendingPoolFactory)4296": {
+      "encoding": "inplace",
+      "label": "contract ILendingPoolFactory",
+      "numberOfBytes": "20"
+    },
+    "t_contract(IUserManager)2953": {
+      "encoding": "inplace",
+      "label": "contract IUserManager",
+      "numberOfBytes": "20"
+    },
+    "t_mapping(t_address,t_struct(LendingPoolDeployment)4276_storage)": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => struct LendingPoolDeployment)",
+      "numberOfBytes": "32",
+      "value": "t_struct(LendingPoolDeployment)4276_storage"
+    },
+    "t_struct(LendingPoolDeployment)4276_storage": {
+      "encoding": "inplace",
+      "label": "struct LendingPoolDeployment",
+      "numberOfBytes": "96",
+      "members": [
+        {
+          "astId": 4270,
+          "contract": "src/core/lendingPool/LendingPoolManager.sol:LendingPoolManager",
+          "label": "lendingPool",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_address"
+        },
+        {
+          "astId": 4272,
+          "contract": "src/core/lendingPool/LendingPoolManager.sol:LendingPoolManager",
+          "label": "pendingPool",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_address"
+        },
+        {
+          "astId": 4275,
+          "contract": "src/core/lendingPool/LendingPoolManager.sol:LendingPoolManager",
+          "label": "tranches",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_array(t_address)dyn_storage"
+        }
+      ]
+    },
+    "t_uint256": {
+      "encoding": "inplace",
+      "label": "uint256",
+      "numberOfBytes": "32"
+    }
+  }
+}

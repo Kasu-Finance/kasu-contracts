@@ -10,6 +10,7 @@ import "../interfaces/ISystemVariables.sol";
 import "../interfaces/IUserManager.sol";
 import "../clearing/ClearingSteps.sol";
 import "../AssetFunctionsBase.sol";
+import "./ClaimableAssets.sol";
 import "./LendingPoolHelpers.sol";
 import "./LendingPoolStoppable.sol";
 import "./UserRequestIds.sol";
@@ -33,6 +34,7 @@ contract PendingPool is
     IPendingPool,
     ERC721EnumerableUpgradeable,
     AssetFunctionsBase,
+    ClaimableAssets,
     LendingPoolHelpers,
     LendingPoolStoppable,
     ClearingSteps
@@ -86,6 +88,21 @@ contract PendingPool is
     /// @dev user => tranche => total user pending deposit amount for the tranche
     mapping(address user => mapping(address tranche => uint256 userTranchePendingDeposit)) private
         _totalUserTranchePendingDepositAmount;
+
+    /// @dev user => rejected deposit refund held after the transfer to the user failed during clearing (F2).
+    /// Appended after all existing state variables: storage layout is append-only.
+    mapping(address user => uint256 amount) private _claimableAssets;
+
+    /// @dev Sum of `_claimableAssets` over all users: the refunds held for lenders, which no outflow may spend
+    /// (REFIX-1). Appended after all existing state variables: storage layout is append-only. Starts at zero on
+    /// upgrade, which is exact because `_claimableAssets` ships in the same release.
+    uint256 private _totalClaimableAssetsAmount;
+
+    /// @dev deposit NFT id => the tranche minimum deposit amount checked at the latest request into a fixed-term deposit
+    /// NFT (D-2). Clearing judges the automatic lock against this value, not the live minimum. Zero for requests made
+    /// before this variable existed (no floor applies to them, as under the code they were made with). Appended after
+    /// all existing state variables: storage layout is append-only.
+    mapping(uint256 dNftId => uint256 minimumDepositAmount) private _fixedTermMinimumPerDeposit;
 
     /* ========== CONSTRUCTOR ========== */
 
@@ -284,6 +301,9 @@ contract PendingPool is
             }
         }
 
+        // the floor of the automatic fixed-term lock at clearing: the minimum this request was checked against
+        if (fixedTermConfigId > 0) _fixedTermMinimumPerDeposit[dNftID] = minDepositAmount;
+
         {
             uint256 totalDeposited = _totalUserTranchePendingDepositAmount[user][tranche];
 
@@ -318,7 +338,7 @@ contract PendingPool is
         verifyDepositNft(dNftID)
     {
         (address tranche,) = UserRequestIds.decomposeDepositId(dNftID);
-        _returnDepositRequest(tranche, dNftID, user);
+        _returnDepositRequest(tranche, dNftID, user, false);
 
         emit DepositRequestCancelled(user, tranche, dNftID);
     }
@@ -437,6 +457,22 @@ contract PendingPool is
         returns (uint256 wNftID)
     {
         wNftID = _requestWithdrawal(user, tranche, sharesToWithdraw, requestEpochId, RequestedFrom.SYSTEM);
+    }
+
+    /**
+     * @notice Pays the user's held deposit refunds to the recipient.
+     * @dev The lending pool manager names the user itself on a lender's claim, and another address only on a Kasu
+     * admin redirect.
+     * @param user The lender whose held assets are paid out.
+     * @param recipient The address that receives the assets.
+     * @return claimedAmount The asset amount paid out. Zero if nothing was held for the user.
+     */
+    function claimAssets(address user, address recipient)
+        external
+        onlyLendingPoolManager
+        returns (uint256 claimedAmount)
+    {
+        claimedAmount = _claimHeldAssets(user, recipient);
     }
 
     /**
@@ -610,6 +646,7 @@ contract PendingPool is
         uint256 epochId = depositNftDetails.epochId;
 
         uint256 fixedTermConfigId = _fixedTermConfigPerDeposit[dNftID];
+        uint256 fixedTermMinimum = _fixedTermMinimumPerDeposit[dNftID];
 
         if (depositNftDetails.assetAmount == 0) {
             _burn(dNftID);
@@ -619,7 +656,7 @@ contract PendingPool is
 
         ILendingPool lendingPool = _ownLendingPool();
 
-        _approveAsset(address(lendingPool), acceptedAmount);
+        _approveFreeAssets(address(lendingPool), acceptedAmount);
 
         uint256 trancheSharesMinted = lendingPool.acceptDeposit(tranche, user, acceptedAmount);
 
@@ -634,7 +671,13 @@ contract PendingPool is
         if (fixedTermConfigId > 0) {
             if (_fixedTermDeposit.configIdTranche(address(lendingPool), fixedTermConfigId) == tranche) {
                 _fixedTermDeposit.lockFixedTermDepositAutomatically(
-                    user, address(lendingPool), tranche, trancheSharesMinted, fixedTermConfigId, epochId
+                    user,
+                    address(lendingPool),
+                    tranche,
+                    trancheSharesMinted,
+                    fixedTermConfigId,
+                    epochId,
+                    fixedTermMinimum
                 );
             }
         }
@@ -643,12 +686,13 @@ contract PendingPool is
     function _rejectDepositRequest(uint256 dNftID) internal override nftExists(dNftID) {
         address user = ownerOf(dNftID);
         (address tranche,) = UserRequestIds.decomposeDepositId(dNftID);
-        _returnDepositRequest(tranche, dNftID, user);
+        _returnDepositRequest(tranche, dNftID, user, true);
 
         emit DepositRequestRejected(user, tranche, dNftID);
     }
 
-    function _returnDepositRequest(address tranche, uint256 dNftID, address user) private {
+    /// @param holdOnFailure True inside clearing: a failed refund is held for the user to claim instead of reverting.
+    function _returnDepositRequest(address tranche, uint256 dNftID, address user, bool holdOnFailure) private {
         uint256 assetAmount = _trancheDepositNftDetails[dNftID].assetAmount;
         uint256 epochId = _trancheDepositNftDetails[dNftID].epochId;
 
@@ -661,7 +705,11 @@ contract PendingPool is
         _decreasePendingDepositAmount(epochId, assetAmount);
 
         // return funds directly to the user
-        _transferAssets(user, assetAmount);
+        if (holdOnFailure) {
+            _payOrHoldAssets(user, assetAmount);
+        } else {
+            _transferFreeAssets(user, assetAmount);
+        }
     }
 
     function _acceptWithdrawalRequest(uint256 wNftID, uint256 acceptedShares) internal override nftExists(wNftID) {
@@ -699,6 +747,7 @@ contract PendingPool is
         ][dNftDetails.epochId][dNftDetails.tranche][_fixedTermConfigPerDeposit[dNftID]];
         delete _trancheDepositNftDetails[dNftID];
         delete _fixedTermConfigPerDeposit[dNftID];
+        delete _fixedTermMinimumPerDeposit[dNftID];
     }
 
     function _deleteWNftDetails(address user, uint256 wNftID) private {
@@ -730,6 +779,18 @@ contract PendingPool is
     }
 
     /* ========== OVERRIDE METHODS ========== */
+
+    function _claimableAssetsStorage() internal view override returns (mapping(address => uint256) storage) {
+        return _claimableAssets;
+    }
+
+    function _totalClaimableAssets() internal view override returns (uint256) {
+        return _totalClaimableAssetsAmount;
+    }
+
+    function _setTotalClaimableAssets(uint256 total) internal override {
+        _totalClaimableAssetsAmount = total;
+    }
 
     function _totalPendingRequests() internal view override returns (uint256) {
         return totalSupply();

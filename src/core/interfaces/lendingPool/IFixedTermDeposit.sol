@@ -105,17 +105,31 @@ interface IFixedTermDeposit {
 
     function endFixedTermDeposit(address lendingPool, uint256 fixedTermDepositId, uint256 arrayIndex) external;
 
+    function exitStoppedPoolFixedTermDeposit(
+        address user,
+        address lendingPool,
+        uint256 fixedTermDepositId,
+        uint256 arrayIndex
+    ) external;
+
     function applyFixedTermInterests(address lendingPool, uint256 targetEpoch, uint256 batchSize) external;
 
+    /// @dev `epochNumber` is ignored: an automatic lock starts at the epoch of the clearing that accepts the deposit
+    /// (`nextLendingPoolClearingEpoch`). Shares worth zero create no lock. `requestMinimumDepositAmount` is the
+    /// tranche minimum the deposit request was checked against (zero for a request made before the 2026-11 upgrade):
+    /// shares worth less than it create no lock.
     function lockFixedTermDepositAutomatically(
         address user,
         address lendingPool,
         address tranche,
         uint256 trancheShares,
         uint256 configId,
-        uint256 epochNumber
+        uint256 epochNumber,
+        uint256 requestMinimumDepositAmount
     ) external;
 
+    /// @dev Reverts in a stopped pool, for zero shares, when the tranche's minimum deposit amount is zero, and for
+    /// shares worth less than that minimum.
     function lockFixedTermDepositManually(
         address user,
         address lendingPool,
@@ -161,6 +175,19 @@ interface IFixedTermDeposit {
         uint256 trancheShares,
         uint256 epochLockStart,
         uint256 epochLockEnd
+    );
+
+    /// @notice An accepted deposit's automatic lock was not created because the accepted shares are worth less than
+    /// the tranche minimum deposit amount its request was checked against (`minDepositAmount`); the shares stay with
+    /// the lender, unlocked.
+    event FixedTermDepositAutoLockSkipped(
+        address indexed user,
+        address indexed lendingPool,
+        address indexed tranche,
+        uint256 configId,
+        uint256 trancheShares,
+        uint256 lockAssets,
+        uint256 minDepositAmount
     );
 
     event FixedTermDepositWithdrawalRequested(
@@ -214,6 +241,11 @@ interface IFixedTermDeposit {
         uint256 cancelRequestEpochsInAdvance,
         uint256 epochUnlockNumber,
         uint256 currentEpoch
+    );
+    error FixedTermDepositZeroShares(address lendingPool);
+    error FixedTermDepositNoMinimum(address lendingPool, address tranche);
+    error FixedTermDepositBelowMinimum(
+        address lendingPool, address tranche, uint256 minDepositAmount, uint256 lockAssets
     );
     error FixedTermDepositsAlreadyProcessed(address lendingPool, uint256 targetEpoch);
     error BadFixedTermDepositSharesBurned(

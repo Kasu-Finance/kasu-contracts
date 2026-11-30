@@ -129,5 +129,13 @@
     "AddressNotContract(address)": "0x247e9701",
     "ExchangeNotAllowed(address)": "0xb867b387",
     "InvalidSwapData()": "0xb204669b",
-    "CanOnlyExecuteDuringClearingTime()": "0x27a90904"
+    "CanOnlyExecuteDuringClearingTime()": "0x27a90904",
+    "AssetTransferOutOfGas()": "0x5892bd25",
+    "NoAssetsToClaim(address,address)": "0x331e5ca3",
+    "InvalidHeldAssetsRecipient(address,address)": "0xd53befa5",
+    "FixedTermDepositZeroShares(address)": "0x7202c982",
+    "FixedTermDepositBelowMinimum(address,address,uint256,uint256)": "0xf1c81390",
+    "FixedTermDepositNoMinimum(address,address)": "0xed56a23e",
+    "InsufficientFreeAssets(uint256,uint256)": "0x8737f4c8",
+    "WithdrawalExceedsAvailableFunds(uint256,uint256)": "0x734688d3"
 }

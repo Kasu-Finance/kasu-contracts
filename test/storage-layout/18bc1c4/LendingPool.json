@@ -1,0 +1,273 @@
+{
+  "storage": [
+    {
+      "astId": 7702,
+      "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+      "label": "isLendingPoolStopped",
+      "offset": 0,
+      "slot": "0",
+      "type": "t_bool"
+    },
+    {
+      "astId": 4810,
+      "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+      "label": "_lendingPoolInfo",
+      "offset": 0,
+      "slot": "1",
+      "type": "t_struct(LendingPoolInfo)3281_storage"
+    },
+    {
+      "astId": 4814,
+      "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+      "label": "_poolConfiguration",
+      "offset": 0,
+      "slot": "3",
+      "type": "t_struct(PoolConfiguration)3297_storage"
+    },
+    {
+      "astId": 4819,
+      "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+      "label": "_trancheIndex",
+      "offset": 0,
+      "slot": "9",
+      "type": "t_mapping(t_address,t_uint256)"
+    },
+    {
+      "astId": 4826,
+      "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+      "label": "_futureTrancheInterests",
+      "offset": 0,
+      "slot": "10",
+      "type": "t_mapping(t_address,t_array(t_struct(FutureTrancheInterestRates)4776_storage)dyn_storage)"
+    },
+    {
+      "astId": 4831,
+      "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+      "label": "_trancheInterestIndex",
+      "offset": 0,
+      "slot": "11",
+      "type": "t_mapping(t_address,t_uint256)"
+    },
+    {
+      "astId": 4834,
+      "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+      "label": "feesOwedAmount",
+      "offset": 0,
+      "slot": "12",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 4837,
+      "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+      "label": "userOwedAmount",
+      "offset": 0,
+      "slot": "13",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 4840,
+      "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+      "label": "firstLossCapital",
+      "offset": 0,
+      "slot": "14",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 4843,
+      "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+      "label": "nextLossId",
+      "offset": 0,
+      "slot": "15",
+      "type": "t_uint256"
+    }
+  ],
+  "types": {
+    "t_address": {
+      "encoding": "inplace",
+      "label": "address",
+      "numberOfBytes": "20"
+    },
+    "t_array(t_address)dyn_storage": {
+      "encoding": "dynamic_array",
+      "label": "address[]",
+      "numberOfBytes": "32",
+      "base": "t_address"
+    },
+    "t_array(t_struct(FutureTrancheInterestRates)4776_storage)dyn_storage": {
+      "encoding": "dynamic_array",
+      "label": "struct FutureTrancheInterestRates[]",
+      "numberOfBytes": "32",
+      "base": "t_struct(FutureTrancheInterestRates)4776_storage"
+    },
+    "t_array(t_struct(TrancheConfig)3307_storage)dyn_storage": {
+      "encoding": "dynamic_array",
+      "label": "struct TrancheConfig[]",
+      "numberOfBytes": "32",
+      "base": "t_struct(TrancheConfig)3307_storage"
+    },
+    "t_bool": {
+      "encoding": "inplace",
+      "label": "bool",
+      "numberOfBytes": "1"
+    },
+    "t_mapping(t_address,t_array(t_struct(FutureTrancheInterestRates)4776_storage)dyn_storage)": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => struct FutureTrancheInterestRates[])",
+      "numberOfBytes": "32",
+      "value": "t_array(t_struct(FutureTrancheInterestRates)4776_storage)dyn_storage"
+    },
+    "t_mapping(t_address,t_uint256)": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => uint256)",
+      "numberOfBytes": "32",
+      "value": "t_uint256"
+    },
+    "t_struct(FutureTrancheInterestRates)4776_storage": {
+      "encoding": "inplace",
+      "label": "struct FutureTrancheInterestRates",
+      "numberOfBytes": "64",
+      "members": [
+        {
+          "astId": 4773,
+          "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+          "label": "epoch",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 4775,
+          "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+          "label": "interestRate",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_uint256"
+        }
+      ]
+    },
+    "t_struct(LendingPoolInfo)3281_storage": {
+      "encoding": "inplace",
+      "label": "struct LendingPoolInfo",
+      "numberOfBytes": "64",
+      "members": [
+        {
+          "astId": 3278,
+          "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+          "label": "trancheAddresses",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_array(t_address)dyn_storage"
+        },
+        {
+          "astId": 3280,
+          "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+          "label": "pendingPool",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_address"
+        }
+      ]
+    },
+    "t_struct(PoolConfiguration)3297_storage": {
+      "encoding": "inplace",
+      "label": "struct PoolConfiguration",
+      "numberOfBytes": "192",
+      "members": [
+        {
+          "astId": 3286,
+          "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+          "label": "tranches",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_array(t_struct(TrancheConfig)3307_storage)dyn_storage"
+        },
+        {
+          "astId": 3288,
+          "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+          "label": "drawRecipient",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_address"
+        },
+        {
+          "astId": 3290,
+          "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+          "label": "desiredDrawAmount",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 3292,
+          "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+          "label": "trancheInterestChangeEpochDelay",
+          "offset": 0,
+          "slot": "3",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 3294,
+          "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+          "label": "targetExcessLiquidityPercentage",
+          "offset": 0,
+          "slot": "4",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 3296,
+          "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+          "label": "minimumExcessLiquidityPercentage",
+          "offset": 0,
+          "slot": "5",
+          "type": "t_uint256"
+        }
+      ]
+    },
+    "t_struct(TrancheConfig)3307_storage": {
+      "encoding": "inplace",
+      "label": "struct TrancheConfig",
+      "numberOfBytes": "128",
+      "members": [
+        {
+          "astId": 3300,
+          "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+          "label": "ratio",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 3302,
+          "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+          "label": "interestRate",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 3304,
+          "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+          "label": "minDepositAmount",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 3306,
+          "contract": "src/core/lendingPool/LendingPool.sol:LendingPool",
+          "label": "maxDepositAmount",
+          "offset": 0,
+          "slot": "3",
+          "type": "t_uint256"
+        }
+      ]
+    },
+    "t_uint256": {
+      "encoding": "inplace",
+      "label": "uint256",
+      "numberOfBytes": "32"
+    }
+  }
+}

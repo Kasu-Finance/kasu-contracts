@@ -86,7 +86,9 @@ which does `transferFrom(user, FT, shares)` and writes the lock struct.
 
 1. **Automatic (at clearing)** — `FixedTermDeposit.lockFixedTermDepositAutomatically`, called by
    `PendingPool` during the clearing step when a **deposit request that selected an FT config** is
-   accepted. The freshly minted tranche shares are locked. Lock starts at the accepted epoch.
+   accepted. The freshly minted tranche shares are locked. Lock starts at the epoch being cleared (the
+   clearing that accepts the request, also for a request carried over from an earlier epoch). Zero shares
+   (a dust acceptance) create no lock and do not revert.
 
 2. **Manual (self-service)** — `LendingPoolManager.lockDepositForFixedTerm(pool, tranche, amount, configId)`
    → `FixedTermDeposit.lockFixedTermDepositManually`. Locks **already-owned flexible** tranche shares.
@@ -94,6 +96,10 @@ which does `transferFrom(user, FT, shares)` and writes the lock struct.
      an operator/admin CANNOT lock on a user's behalf** (by design; it's the user's custody).
    - Prerequisite: the user must `approve` the `FixedTermDeposit` contract on the tranche ERC20 first.
    - Lock starts at `currentEpochNumber()`; unlock = start + `config.epochLockDuration`.
+   - Reverts `LendingPoolIsStopped` in a stopped pool (checked first), `FixedTermDepositZeroShares` for zero
+     shares, `FixedTermDepositNoMinimum` when the tranche's minimum deposit amount is 0, and
+     `FixedTermDepositBelowMinimum` when the shares are worth less than that minimum at lock time (also for a
+     lender's whole position: a position whose value fell below the minimum cannot be locked).
    - Gated by `verifyClearingNotPending` and `verifyFixedTermDepositParameters` (config exists, not
      `Disabled`, tranche matches, and — if `WhitelistedOnly` — the user is on the config allowlist).
 
@@ -109,7 +115,10 @@ Both layers are applied **per epoch, during clearing**.
 `LendingPool._applyTrancheInterest` mints pool tokens to the tranche each clearing, which raises the
 tranche **NAV** (assets-per-share). Because it lifts NAV, *every* holder of tranche shares earns it
 automatically — whether the shares sit in the user's wallet, in the `FixedTermDeposit` contract, or
-anywhere. Net of `SystemVariables.performanceFee()`. Event: `InterestApplied`.
+anywhere. Net of the tranche's performance fee for the cleared epoch,
+`SystemVariables.performanceFeeForEpoch(pool, tranche, epoch)` (tranche override, else pool override, else the
+global fee; every change starts in the next epoch), which the step snapshots per (tranche, epoch). Events:
+`InterestApplied`, `TrancheInterestAccrued` (gross, fee rate, fee).
 
 **Layer B — the fixed-term premium (locked shares only).**
 `LendingPool._applyFixedRateInterests` (≈ `LendingPool.sol:953`) computes, per lock, the difference
@@ -118,8 +127,9 @@ between the config's `fixedInterestRate` and the tranche's `baseTrancheInterestR
   (`lock.trancheShares` grows each epoch). This is the premium.
 - `fixed < base`: **removes** shares from the lock (claws the excess back to base).
 - `fixed == base`: nothing.
-Net of performance fee. Event: `FixedInterestDiffApplied` (and `FixedTermDepositInterestApplied` for the
-new share count).
+Net of the performance fee snapshotted by Layer A for the same (tranche, epoch), never the live value. Events:
+`FixedInterestDiffApplied`, `TrancheFixedInterestDiffAccrued` (signed gross, fee rate, signed fee) and
+`FixedTermDepositInterestApplied` for the new share count.
 
 **Implications:**
 - Yield is credited **incrementally each epoch**, not as a lump at maturity. A lock's `trancheShares`
@@ -133,6 +143,18 @@ new share count).
 
 During clearing, `FixedTermDeposit.applyFixedTermInterests` iterates the pool's locks and, for each,
 calls `LendingPool.applyFixedRateInterests` to apply Layer B for that epoch (updating `lock.trancheShares`).
+
+**Which epochs pay Layer B.** The clearing of epoch `t` applies it only if
+`epochLockNumber < t <= epochUnlockNumber`: the epochs the lock was held for the whole of. Every lock is
+paid exactly `epochLockDuration` times. A manual lock made during epoch `N` (before or after `N`'s
+clearing) is first paid by clearing `N + 1`; an automatic lock created by clearing `E` is first paid by
+clearing `E + 1`.
+
+**Stopped pool.** After `stopLendingPool` no Layer B is applied (and Layer A is zero: `stop` zeroes the tranche
+rates). Premium applied by clearings before the stop stands. No new lock can be made. Matured locks are still
+released by clearing; before maturity the depositor can exit any time with
+`LendingPoolManager.exitStoppedPoolFixedTermDeposit(pool, lockId, arrayIndexHint)`, which returns exactly
+`lock.trancheShares` (refused only while step 1 of a clearing is half processed).
 
 At maturity (`epochUnlockNumber <= targetEpoch`), the same loop calls `_endFixedTermDeposit`:
 - transfers the lock's `trancheShares` back to the user's **wallet** (`balanceOf`), and
@@ -183,17 +205,20 @@ shares (subject to pool liquidity — §7).
 
 ## 7. Liquidity reality — force-withdrawals need USDC *in the pool*
 
-`forceImmediateWithdrawal` pays **physical USDC** via `_transferAssets(user, amount)` →
-`USDC.safeTransfer(user, amount)` **from the pool contract's own balance**
-(`src/core/AssetFunctionsBase.sol`). The **caller** (e.g. a pool-manager multisig) holding USDC does
-**not** help — it is only the tx sender, it does not fund the payout.
+`forceImmediateWithdrawal` (and `forceAcceptWithdrawalRequest`) pay **physical USDC from the pool
+contract's own balance**. The **caller** (e.g. a pool-manager multisig) holding USDC does **not** help — it
+is only the tx sender, it does not fund the payout.
 
-RWA pools are typically **fully drawn** to the borrower, so `USDC.balanceOf(pool)` ≈ 0 while
-`userOwedAmount()` is large. In that state, an immediate withdrawal of any material size reverts with
-USDC's legacy string **`ERC20: transfer amount exceeds balance`** — for **any** tranche, regardless of
-whether shares are FT-locked. (A "Junior works but Senior doesn't" report is usually a misread: Senior
-fails the *share* gate because it's FT-locked; at a large amount, *both* tranches then fail the *USDC*
-gate.)
+Both forced paths check the payout against `availableFunds()` **before** any share is burned and revert
+with **`WithdrawalExceedsAvailableFunds(assetAmount, availableAmount)`** (`0x734688d3`) when it is larger.
+`availableFunds()` excludes cash held for lenders whose clearing payout failed (`totalClaimableAssets()`),
+so a forced withdrawal can never pay out another lender's held payout (batch 2026-11, `S-refix.md`).
+
+RWA pools are typically **fully drawn** to the borrower, so `availableFunds()` ≈ 0 while
+`userOwedAmount()` is large. In that state, a forced withdrawal of any material size reverts — for **any**
+tranche, regardless of whether shares are FT-locked. (A "Junior works but Senior doesn't" report is
+usually a misread: Senior fails the *share* gate because it's FT-locked; at a large amount, *both*
+tranches then fail the *available funds* gate.)
 
 To fund a payout, the borrower repays USDC **into the pool**:
 `LendingPoolManager.repayOwedFunds(pool, amount, repaymentAddress)` — `ROLE_POOL_FUNDS_MANAGER` for

@@ -18,6 +18,7 @@ import "../../shared/access/Roles.sol";
 import "../AssetFunctionsBase.sol";
 import "../DepositSwap.sol";
 import "../../shared/AddressLib.sol";
+import "../Constants.sol";
 
 /**
  * @title Lending Pool Manager Contract
@@ -103,6 +104,29 @@ contract LendingPoolManager is
      */
     function isLendingPool(address lendingPool) external view returns (bool) {
         return lendingPools[lendingPool].lendingPool != address(0);
+    }
+
+    /**
+     * @notice Returns the Kasu controller this manager checks roles against.
+     * @return Address of the Kasu controller.
+     */
+    function kasuController() external view returns (address) {
+        return address(_controller);
+    }
+
+    /**
+     * @notice Returns the assets held for the user in the lending pool and its pending pool after failed clearing payouts.
+     * @param lendingPool Address of the lending pool.
+     * @param user Address of the user.
+     * @return Total claimable asset amount.
+     */
+    function userClaimableAssets(address lendingPool, address user)
+        external
+        view
+        validLendingPool(lendingPool)
+        returns (uint256)
+    {
+        return ILendingPool(lendingPool).claimableAssets(user) + _pendingPool(lendingPool).claimableAssets(user);
     }
 
     /* ========== EXTERNAL MUTATIVE FUNCTIONS ========== */
@@ -233,6 +257,23 @@ contract LendingPoolManager is
     }
 
     /**
+     * @notice Claim assets held for the caller after a clearing payout to the caller failed.
+     * @dev Pays both the held withdrawal payouts (lending pool) and the held deposit refunds (pending pool) to the
+     * caller's own address. A lender cannot name another recipient: if the asset blocks transfers to the lender, only
+     * the Kasu admin can pay the held assets elsewhere, with `redirectHeldAssets`.
+     * @param lendingPool Address of the lending pool.
+     * @return claimedAmount Total asset amount paid out.
+     */
+    function claimAssets(address lendingPool)
+        external
+        whenNotPaused
+        validLendingPool(lendingPool)
+        returns (uint256 claimedAmount)
+    {
+        claimedAmount = _payHeldAssets(lendingPool, msg.sender, msg.sender);
+    }
+
+    /**
      * @notice Lock already owner tranche shares as a fixed term deposit.
      * @param lendingPool Address of the lending pool.
      * @param tranche Address of the tranche.
@@ -271,6 +312,21 @@ contract LendingPoolManager is
         validLendingPool(lendingPool)
     {
         _fixedTermDeposit.cancelFixedTermDepositWithdrawalRequest(msg.sender, lendingPool, fixedTermDepositId);
+    }
+
+    /**
+     * @notice Exit own fixed term deposit of a stopped lending pool.
+     * @dev Returns exactly the locked tranche shares to the caller, with no penalty and no further premium.
+     * @param lendingPool Address of the lending pool.
+     * @param fixedTermDepositId ID of the fixed term deposit.
+     * @param arrayIndex Index of the fixed term deposit in the lending pool fixed term deposit ids array (a hint).
+     */
+    function exitStoppedPoolFixedTermDeposit(address lendingPool, uint256 fixedTermDepositId, uint256 arrayIndex)
+        external
+        whenNotPaused
+        validLendingPool(lendingPool)
+    {
+        _fixedTermDeposit.exitStoppedPoolFixedTermDeposit(msg.sender, lendingPool, fixedTermDepositId, arrayIndex);
     }
 
     // #### LENDING POOL CREATOR #### //
@@ -332,18 +388,23 @@ contract LendingPoolManager is
 
     /**
      * @notice Repay owed funds to the lending pool.
+     * @dev The assets are pulled from the caller only. `repaymentAddress` is kept for interface compatibility and
+     * must be the caller.
      * @param lendingPool Address of the lending pool.
      * @param amount Amount to repay.
-     * @param repaymentAddress Address to repay from.
+     * @param repaymentAddress Address to repay from. Must be `msg.sender`.
      */
     function repayOwedFunds(address lendingPool, uint256 amount, address repaymentAddress)
         external
         whenNotPaused
         onlyLendingPoolRole(lendingPool, ROLE_POOL_FUNDS_MANAGER, msg.sender)
-        onlyLendingPoolRole(lendingPool, ROLE_POOL_FUNDS_MANAGER, repaymentAddress)
         validLendingPool(lendingPool)
     {
-        _transferAssetsFrom(repaymentAddress, address(this), amount);
+        if (repaymentAddress != msg.sender) {
+            revert RepaymentAddressNotCaller(repaymentAddress, msg.sender);
+        }
+
+        _transferAssetsFrom(msg.sender, address(this), amount);
         _approveAsset(lendingPool, amount);
         ILendingPool(lendingPool).repayOwedFunds(amount);
     }
@@ -679,6 +740,7 @@ contract LendingPoolManager is
         bool whitelistedOnly
     )
         external
+        whenNotPaused
         onlyLendingPoolRole(lendingPool, ROLE_POOL_MANAGER, msg.sender)
         validLendingPool(lendingPool)
         returns (uint256)
@@ -699,21 +761,37 @@ contract LendingPoolManager is
         address lendingPool,
         uint256 fixedTermConfigId,
         FixedTermDepositStatus fixedTermDepositStatus
-    ) external onlyLendingPoolRole(lendingPool, ROLE_POOL_MANAGER, msg.sender) validLendingPool(lendingPool) {
+    )
+        external
+        whenNotPaused
+        onlyLendingPoolRole(lendingPool, ROLE_POOL_MANAGER, msg.sender)
+        validLendingPool(lendingPool)
+    {
         _fixedTermDeposit.updateLendingPoolTrancheFixedInterestStatus(
-            lendingPool, fixedTermConfigId, fixedTermDepositStatus
-        );
+                lendingPool, fixedTermConfigId, fixedTermDepositStatus
+            );
     }
 
     /**
      * @notice Update fixed term deposit withdraw configuration for the lending pool.
+     * @dev `requestEpochsInAdvance` can't be more than `MAX_WITHDRAWAL_REQUEST_EPOCHS_IN_ADVANCE`.
      * @param lendingPool Address of the lending pool.
      * @param withdrawalConfiguration New fixed term deposit withdraw configuration.
      */
     function updateLendingPoolWithdrawalConfiguration(
         address lendingPool,
         LendingPoolWithdrawalConfiguration calldata withdrawalConfiguration
-    ) external onlyLendingPoolRole(lendingPool, ROLE_POOL_MANAGER, msg.sender) validLendingPool(lendingPool) {
+    )
+        external
+        whenNotPaused
+        onlyLendingPoolRole(lendingPool, ROLE_POOL_MANAGER, msg.sender)
+        validLendingPool(lendingPool)
+    {
+        if (withdrawalConfiguration.requestEpochsInAdvance > MAX_WITHDRAWAL_REQUEST_EPOCHS_IN_ADVANCE) {
+            revert WithdrawalRequestEpochsInAdvanceTooHigh(
+                withdrawalConfiguration.requestEpochsInAdvance, MAX_WITHDRAWAL_REQUEST_EPOCHS_IN_ADVANCE
+            );
+        }
         _fixedTermDeposit.updateLendingPoolWithdrawalConfiguration(lendingPool, withdrawalConfiguration);
     }
 
@@ -729,7 +807,12 @@ contract LendingPoolManager is
         uint256 configId,
         address[] calldata users,
         bool[] calldata isAllowedList
-    ) external onlyLendingPoolRole(lendingPool, ROLE_POOL_MANAGER, msg.sender) validLendingPool(lendingPool) {
+    )
+        external
+        whenNotPaused
+        onlyLendingPoolRole(lendingPool, ROLE_POOL_MANAGER, msg.sender)
+        validLendingPool(lendingPool)
+    {
         _fixedTermDeposit.updateFixedTermDepositAllowlist(lendingPool, configId, users, isAllowedList);
     }
 
@@ -747,10 +830,54 @@ contract LendingPoolManager is
         ILendingPool(lendingPool).updateTrancheInterestRateChangeEpochDelay(epochDelay);
     }
 
+    // #### KASU ADMIN #### //
+
+    /**
+     * @notice Pays a lender's held assets to another address, for a lender whose own address cannot receive them.
+     * @dev Only Kasu admin can call this function. Pays both the held withdrawal payouts (lending pool) and the held
+     * deposit refunds (pending pool) of the user to the recipient, clears both balances and emits
+     * `HeldAssetsRedirected`. Reverts with `ConfigurationAddressZero` for a zero recipient, with
+     * `InvalidHeldAssetsRecipient` if the recipient is a protocol contract (see `_isProtocolRecipient`; the assets would
+     * be stranded there), and with `NoAssetsToClaim` if nothing is held for the user.
+     * @param lendingPool Address of the lending pool.
+     * @param user Address of the lender whose held assets are paid out.
+     * @param recipient Address that receives the assets.
+     * @return redirectedAmount Total asset amount paid out.
+     */
+    function redirectHeldAssets(address lendingPool, address user, address recipient)
+        external
+        whenNotPaused
+        onlyAdmin
+        validLendingPool(lendingPool)
+        returns (uint256 redirectedAmount)
+    {
+        AddressLib.checkIfZero(recipient);
+        if (_isProtocolRecipient(lendingPool, recipient)) {
+            revert InvalidHeldAssetsRecipient(lendingPool, recipient);
+        }
+
+        redirectedAmount = _payHeldAssets(lendingPool, user, recipient);
+
+        emit HeldAssetsRedirected(lendingPool, user, recipient, redirectedAmount);
+    }
+
     /* ========== INTERNAL VIEW FUNCTIONS ========== */
 
     function _pendingPool(address lendingPool) private view returns (IPendingPool) {
         return IPendingPool(lendingPools[lendingPool].pendingPool);
+    }
+
+    /**
+     * @dev Whether the recipient is a protocol contract that must not receive held assets: this manager, the fixed term
+     * deposit contract, the clearing coordinator, any registered lending pool, the pending pool of `lendingPool` or one
+     * of its tranches. Another pool's pending pool and tranches are not covered (the manager keeps no reverse lookup
+     * for them).
+     */
+    function _isProtocolRecipient(address lendingPool, address recipient) private view returns (bool) {
+        return recipient == address(this) || recipient == address(_fixedTermDeposit)
+            || recipient == address(_clearingCoordinator) || lendingPools[recipient].lendingPool != address(0)
+            || recipient == lendingPools[lendingPool].pendingPool
+            || ILendingPool(lendingPool).isLendingPoolTranche(recipient);
     }
 
     function _validLendingPool(address lendingPool) private view {
@@ -760,6 +887,16 @@ contract LendingPoolManager is
     }
 
     /* ========== INTERNAL MUTATIVE FUNCTIONS ========== */
+
+    /// @dev Pays everything held for the user in the lending pool and its pending pool to the recipient.
+    function _payHeldAssets(address lendingPool, address user, address recipient) private returns (uint256 paidAmount) {
+        paidAmount = ILendingPool(lendingPool).claimAssets(user, recipient)
+            + _pendingPool(lendingPool).claimAssets(user, recipient);
+
+        if (paidAmount == 0) {
+            revert NoAssetsToClaim(lendingPool, user);
+        }
+    }
 
     function _requestDeposit(
         address lendingPool,

@@ -8,6 +8,7 @@ import "@openzeppelin/contracts-upgradeable/token/ERC1155/utils/ERC1155HolderUpg
 import "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import "../shared/AddressLib.sol";
 import "../shared/interfaces/IKasuController.sol";
+import "../shared/interfaces/ILendingPoolRegistry.sol";
 import "../shared/access/Roles.sol";
 import "../shared/access/KasuAccessControllable.sol";
 
@@ -17,6 +18,8 @@ import "../shared/access/KasuAccessControllable.sol";
  * representation: values are set manually and are not derived from on-chain core Kasu accounting.
  * @dev Only ROLE_POOL_FUNDS_MANAGER for a given pool can mint/burn, and only to/from this contract.
  *      Token id is derived from the pool address as uint256(uint160(pool)). Transfers are disabled.
+ *      Each pool's amount is capped at MAX_EXTERNAL_TVL_PER_POOL, so the supply shared by all ids
+ *      (ERC1155Supply's checked total) can never be pushed to overflow by one pool and block the others.
  */
 contract KasuPoolExternalTVL is
     Initializable,
@@ -26,6 +29,11 @@ contract KasuPoolExternalTVL is
     ERC1155HolderUpgradeable,
     KasuAccessControllable
 {
+    /* ========== CONSTANTS ========== */
+
+    /// @notice Maximum external TVL amount tracked for one pool. Fewer than 2^128 pools can never overflow the total.
+    uint256 public constant MAX_EXTERNAL_TVL_PER_POOL = type(uint128).max;
+
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor(IKasuController kasuController_) KasuAccessControllable(kasuController_) {
         _disableInitializers();
@@ -42,6 +50,15 @@ contract KasuPoolExternalTVL is
 
     /// @notice Reverted when input arrays have mismatched lengths.
     error LengthMismatch();
+
+    /// @notice Reverted when a pool's external TVL would exceed MAX_EXTERNAL_TVL_PER_POOL.
+    /// @param pool Pool address.
+    /// @param amount Amount to mint (mintExternalTVL) or target amount (setExternalTVL).
+    /// @param maximum Maximum external TVL per pool.
+    error ExternalTVLAboveMaximum(address pool, uint256 amount, uint256 maximum);
+
+    /// @notice Reverted when clearing the amount of an address that is a registered lending pool.
+    error PoolIsRegistered(address pool);
 
     /* ========== EVENTS ========== */
 
@@ -76,6 +93,9 @@ contract KasuPoolExternalTVL is
         AddressLib.checkIfZero(pool);
         uint256 id = poolId(pool);
         uint256 beforeAmount = externalTVLOfPool(pool);
+        if (beforeAmount > MAX_EXTERNAL_TVL_PER_POOL || amount > MAX_EXTERNAL_TVL_PER_POOL - beforeAmount) {
+            revert ExternalTVLAboveMaximum(pool, amount, MAX_EXTERNAL_TVL_PER_POOL);
+        }
         _mint(address(this), id, amount, "");
         emit ExternalTVLSet(pool, beforeAmount, beforeAmount + amount);
     }
@@ -115,6 +135,20 @@ contract KasuPoolExternalTVL is
         }
     }
 
+    /// @notice Burns the whole amount held under an address that is not a registered lending pool. Only Kasu admin.
+    /// @dev Such an amount can no longer be changed by any funds manager (lending pool roles count only for
+    /// registered pools) but still counts in `totalSupply()`; this keeps it removable.
+    function clearUnregisteredExternalTVL(address pool) external whenNotPaused onlyAdmin {
+        if (ILendingPoolRegistry(_controller.lendingPoolRegistry()).isLendingPool(pool)) {
+            revert PoolIsRegistered(pool);
+        }
+        uint256 current = externalTVLOfPool(pool);
+        if (current > 0) {
+            _burn(address(this), poolId(pool), current);
+        }
+        emit ExternalTVLSet(pool, current, 0);
+    }
+
     /* ========== INTERNAL FUNCTIONS ========== */
 
     function _setExternalTVLInternal(address pool, uint256 targetAmount) internal {
@@ -122,6 +156,9 @@ contract KasuPoolExternalTVL is
         uint256 id = poolId(pool);
         uint256 current = externalTVLOfPool(pool);
         if (targetAmount > current) {
+            if (targetAmount > MAX_EXTERNAL_TVL_PER_POOL) {
+                revert ExternalTVLAboveMaximum(pool, targetAmount, MAX_EXTERNAL_TVL_PER_POOL);
+            }
             _mint(address(this), id, targetAmount - current, "");
         } else if (current > targetAmount) {
             _burn(address(this), id, current - targetAmount);

@@ -1,0 +1,158 @@
+{
+  "storage": [
+    {
+      "astId": 7897,
+      "contract": "src/core/lendingPool/LendingPoolTranche.sol:LendingPoolTranche",
+      "label": "_lendingPool",
+      "offset": 0,
+      "slot": "0",
+      "type": "t_contract(ILendingPool)6883"
+    },
+    {
+      "astId": 8565,
+      "contract": "src/core/lendingPool/LendingPoolTranche.sol:LendingPoolTranche",
+      "label": "_pendingMintLossId",
+      "offset": 0,
+      "slot": "1",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 8571,
+      "contract": "src/core/lendingPool/LendingPoolTranche.sol:LendingPoolTranche",
+      "label": "_lossDetails",
+      "offset": 0,
+      "slot": "2",
+      "type": "t_mapping(t_uint256,t_struct(LossDetails)7410_storage)"
+    },
+    {
+      "astId": 8578,
+      "contract": "src/core/lendingPool/LendingPoolTranche.sol:LendingPoolTranche",
+      "label": "userClaimedLosses",
+      "offset": 0,
+      "slot": "3",
+      "type": "t_mapping(t_address,t_mapping(t_uint256,t_uint256))"
+    },
+    {
+      "astId": 8051,
+      "contract": "src/core/lendingPool/LendingPoolTranche.sol:LendingPoolTranche",
+      "label": "userActiveShares",
+      "offset": 0,
+      "slot": "4",
+      "type": "t_mapping(t_address,t_uint256)"
+    },
+    {
+      "astId": 8056,
+      "contract": "src/core/lendingPool/LendingPoolTranche.sol:LendingPoolTranche",
+      "label": "_userArrayIndex",
+      "offset": 0,
+      "slot": "5",
+      "type": "t_mapping(t_address,t_uint256)"
+    },
+    {
+      "astId": 8060,
+      "contract": "src/core/lendingPool/LendingPoolTranche.sol:LendingPoolTranche",
+      "label": "_trancheUsers",
+      "offset": 0,
+      "slot": "6",
+      "type": "t_array(t_address)dyn_storage"
+    }
+  ],
+  "types": {
+    "t_address": {
+      "encoding": "inplace",
+      "label": "address",
+      "numberOfBytes": "20"
+    },
+    "t_array(t_address)dyn_storage": {
+      "base": "t_address",
+      "encoding": "dynamic_array",
+      "label": "address[]",
+      "numberOfBytes": "32"
+    },
+    "t_contract(ILendingPool)6883": {
+      "encoding": "inplace",
+      "label": "contract ILendingPool",
+      "numberOfBytes": "20"
+    },
+    "t_mapping(t_address,t_mapping(t_uint256,t_uint256))": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => mapping(uint256 => uint256))",
+      "numberOfBytes": "32",
+      "value": "t_mapping(t_uint256,t_uint256)"
+    },
+    "t_mapping(t_address,t_uint256)": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => uint256)",
+      "numberOfBytes": "32",
+      "value": "t_uint256"
+    },
+    "t_mapping(t_uint256,t_struct(LossDetails)7410_storage)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => struct LossDetails)",
+      "numberOfBytes": "32",
+      "value": "t_struct(LossDetails)7410_storage"
+    },
+    "t_mapping(t_uint256,t_uint256)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => uint256)",
+      "numberOfBytes": "32",
+      "value": "t_uint256"
+    },
+    "t_struct(LossDetails)7410_storage": {
+      "encoding": "inplace",
+      "label": "struct LossDetails",
+      "members": [
+        {
+          "astId": 7401,
+          "contract": "src/core/lendingPool/LendingPoolTranche.sol:LendingPoolTranche",
+          "label": "lossAmount",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 7403,
+          "contract": "src/core/lendingPool/LendingPoolTranche.sol:LendingPoolTranche",
+          "label": "usersCount",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 7405,
+          "contract": "src/core/lendingPool/LendingPoolTranche.sol:LendingPoolTranche",
+          "label": "usersMintedCount",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 7407,
+          "contract": "src/core/lendingPool/LendingPoolTranche.sol:LendingPoolTranche",
+          "label": "recoveredAmount",
+          "offset": 0,
+          "slot": "3",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 7409,
+          "contract": "src/core/lendingPool/LendingPoolTranche.sol:LendingPoolTranche",
+          "label": "totalLossShares",
+          "offset": 0,
+          "slot": "4",
+          "type": "t_uint256"
+        }
+      ],
+      "numberOfBytes": "160"
+    },
+    "t_uint256": {
+      "encoding": "inplace",
+      "label": "uint256",
+      "numberOfBytes": "32"
+    }
+  }
+}

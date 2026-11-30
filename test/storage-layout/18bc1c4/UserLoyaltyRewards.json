@@ -1,0 +1,105 @@
+{
+  "storage": [
+    {
+      "astId": 3318,
+      "contract": "src/core/UserLoyaltyRewards.sol:UserLoyaltyRewards",
+      "label": "__gap",
+      "offset": 0,
+      "slot": "0",
+      "type": "t_array(t_uint256)50_storage"
+    },
+    {
+      "astId": 2120,
+      "contract": "src/core/UserLoyaltyRewards.sol:UserLoyaltyRewards",
+      "label": "_userManager",
+      "offset": 0,
+      "slot": "50",
+      "type": "t_address"
+    },
+    {
+      "astId": 2123,
+      "contract": "src/core/UserLoyaltyRewards.sol:UserLoyaltyRewards",
+      "label": "doEmitRewards",
+      "offset": 20,
+      "slot": "50",
+      "type": "t_bool"
+    },
+    {
+      "astId": 2126,
+      "contract": "src/core/UserLoyaltyRewards.sol:UserLoyaltyRewards",
+      "label": "totalUnclaimedRewards",
+      "offset": 0,
+      "slot": "51",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 2131,
+      "contract": "src/core/UserLoyaltyRewards.sol:UserLoyaltyRewards",
+      "label": "loyaltyEpochRewardRates",
+      "offset": 0,
+      "slot": "52",
+      "type": "t_mapping(t_uint256,t_uint256)"
+    },
+    {
+      "astId": 2136,
+      "contract": "src/core/UserLoyaltyRewards.sol:UserLoyaltyRewards",
+      "label": "userRewards",
+      "offset": 0,
+      "slot": "53",
+      "type": "t_mapping(t_address,t_uint256)"
+    },
+    {
+      "astId": 2139,
+      "contract": "src/core/UserLoyaltyRewards.sol:UserLoyaltyRewards",
+      "label": "maxRewardPerUserPerBatch",
+      "offset": 0,
+      "slot": "54",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 2142,
+      "contract": "src/core/UserLoyaltyRewards.sol:UserLoyaltyRewards",
+      "label": "maxBatchTotalReward",
+      "offset": 0,
+      "slot": "55",
+      "type": "t_uint256"
+    }
+  ],
+  "types": {
+    "t_address": {
+      "encoding": "inplace",
+      "label": "address",
+      "numberOfBytes": "20"
+    },
+    "t_array(t_uint256)50_storage": {
+      "encoding": "inplace",
+      "label": "uint256[50]",
+      "numberOfBytes": "1600",
+      "base": "t_uint256"
+    },
+    "t_bool": {
+      "encoding": "inplace",
+      "label": "bool",
+      "numberOfBytes": "1"
+    },
+    "t_mapping(t_address,t_uint256)": {
+      "encoding": "mapping",
+      "key": "t_address",
+      "label": "mapping(address => uint256)",
+      "numberOfBytes": "32",
+      "value": "t_uint256"
+    },
+    "t_mapping(t_uint256,t_uint256)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => uint256)",
+      "numberOfBytes": "32",
+      "value": "t_uint256"
+    },
+    "t_uint256": {
+      "encoding": "inplace",
+      "label": "uint256",
+      "numberOfBytes": "32"
+    }
+  }
+}
