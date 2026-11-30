@@ -1,0 +1,97 @@
+{
+	"fuzzing": {
+	   "workers": 8,
+	   "workerResetLimit": 50,
+	   "timeout": 0,
+	   "testLimit": 0,
+	   "callSequenceLength": 100,
+	   "shrinkLimit": 1000,
+	   "corpusDirectory": "fizz_data/corpus_medusa",
+	   "coverageEnabled": true,
+	   "deploymentOrder": [
+		  "FuzzTester",
+		  "KSULockingSwitchFuzzTester"
+	   ],
+	   "targetContracts": [
+		  "FuzzTester",
+		  "KSULockingSwitchFuzzTester"
+	   ],
+	   "targetContractsBalances": [
+		  "0x0",
+		  "0x0"
+	   ],
+	   "constructorArgs": {},
+	   "deployerAddress": "0x1804c8AB1F12E6bbf3894d4083f33e07309d1f38",
+	   "senderAddresses": [
+		  "0x10000",
+		  "0x20000",
+		  "0x30000"
+	   ],
+	   "blockNumberDelayMax": 300,
+	   "blockTimestampDelayMax": 3600,
+	   "blockGasLimit": 3000000000,
+	   "transactionGasLimit": 1000000000,
+	   "testing": {
+		  "stopOnFailedTest": false,
+		  "stopOnFailedContractMatching": false,
+		  "stopOnNoTests": true,
+		  "testAllContracts": false,
+		  "traceAll": false,
+		  "assertionTesting": {
+			 "enabled": true,
+			 "testViewMethods": true,
+			 "panicCodeConfig": {
+				"failOnCompilerInsertedPanic": false,
+				"failOnAssertion": true,
+				"failOnArithmeticUnderflow": false,
+				"failOnDivideByZero": false,
+				"failOnEnumTypeConversionOutOfBounds": false,
+				"failOnIncorrectStorageAccess": false,
+				"failOnPopEmptyArray": false,
+				"failOnOutOfBoundsArrayAccess": false,
+				"failOnAllocateTooMuchMemory": false,
+				"failOnCallUninitializedVariable": false
+			 }
+		  },
+		  "propertyTesting": {
+			 "enabled": false,
+			 "testPrefixes": [
+				"property_"
+			 ]
+		  },
+		  "optimizationTesting": {
+			 "enabled": false,
+			 "testPrefixes": [
+				"optimize_"
+			 ]
+		  }
+	   },
+	   "chainConfig": {
+		  "codeSizeCheckDisabled": true,
+		  "cheatCodes": {
+			 "cheatCodesEnabled": true,
+			 "enableFFI": false
+		  }
+	   }
+	},
+	"compilation": {
+	   "platform": "crytic-compile",
+	   "platformConfig": {
+		  "target": ".",
+		  "solcVersion": "",
+		  "exportDirectory": "fizz_data/crytic-export",
+		  "args": [
+			 "--foundry-compile-all"
+		  ]
+	   }
+	},
+	"slither": {
+    	"enabled": false,
+     	"cachePath": "fizz_data/slither_results.json"
+  	},
+	"logging": {
+	   "level": "info",
+	   "logDirectory": "fizz_data/logs_medusa",
+	   "noColor": false
+	}
+ }

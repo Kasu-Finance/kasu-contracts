@@ -40,3 +40,13 @@ scripts/reporting/output/*
 
 # macOS
 .DS_Store
+
+# fuzz campaign artefacts
+fizz_data/corpus_*/
+fizz_data/crytic-export/
+fizz_data/logs_*/
+fizz_data/*.log
+crytic-export/
+
+# active-tranche repair: snapshots and Safe batches list lender positions, generated at signing time
+scripts/recovery/k1/out/
