@@ -97,7 +97,13 @@ contract ClearingDustSpillRevertTest is LendingPoolTestUtils {
         // ### ACT ###
         // Before the fix this reverts with ERC721NonexistentToken and bricks the epoch.
         _doClearing(
-            poolClearingManagerAccount, lpd.lendingPool, currentEpoch, type(uint256).max, type(uint256).max, clearingConfig, true
+            poolClearingManagerAccount,
+            lpd.lendingPool,
+            currentEpoch,
+            type(uint256).max,
+            type(uint256).max,
+            clearingConfig,
+            true
         );
 
         // ### ASSERT ###

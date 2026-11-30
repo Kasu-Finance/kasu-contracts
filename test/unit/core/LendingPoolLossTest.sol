@@ -494,8 +494,7 @@ contract LendingPoolLossTest is LendingPoolTestUtils {
 
         // Bob: FT deposit. Accept auto-triggers lockFixedTermDepositAutomatically
         // via PendingPool._acceptDepositRequest, so his shares land on FixedTermDeposit.
-        uint256 bobDNft =
-            _requestFixedTermDeposit(bob, lpd.lendingPool, lpd.tranches[0], depositAmount, ftConfigId);
+        uint256 bobDNft = _requestFixedTermDeposit(bob, lpd.lendingPool, lpd.tranches[0], depositAmount, ftConfigId);
         _acceptDepositRequest(lpd.lendingPool, bobDNft, depositAmount);
 
         LendingPoolTranche tranche = LendingPoolTranche(lpd.tranches[0]);
@@ -508,9 +507,7 @@ contract LendingPoolLossTest is LendingPoolTestUtils {
         assertGt(tranche.userActiveShares(bob), 0, "bob userActiveShares > 0 (beneficial ownership preserved)");
         assertEq(tranche.userActiveShares(ftContract), 0, "FT contract userActiveShares == 0");
         assertEq(
-            tranche.userActiveShares(alice),
-            tranche.userActiveShares(bob),
-            "alice and bob are equal beneficial owners"
+            tranche.userActiveShares(alice), tranche.userActiveShares(bob), "alice and bob are equal beneficial owners"
         );
 
         // ERC20 custody: alice holds her balance, bob's moved to FT contract.
@@ -534,9 +531,7 @@ contract LendingPoolLossTest is LendingPoolTestUtils {
             "FT contract holds ZERO loss tokens - not a beneficial holder, no forwarding needed"
         );
         assertEq(
-            tranche.balanceOf(alice, lossId),
-            tranche.balanceOf(bob, lossId),
-            "equal deposits -> equal loss tokens"
+            tranche.balanceOf(alice, lossId), tranche.balanceOf(bob, lossId), "equal deposits -> equal loss tokens"
         );
 
         // Share-price haircut applied uniformly.

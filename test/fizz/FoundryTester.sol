@@ -375,7 +375,6 @@ contract FoundryTester is Test, Handlers {
         property_GL37_feesOnlyToActiveShares();
     }
 
-
     /// D-2 (S-final): the tranche minimum raised above a pending fixed-term request, or set to zero, after the request:
     /// the accepted shares are still locked (the request-time minimum is judged), the new properties hold, and the
     /// harness really reaches the code (ftMinChangedLocks counts locks made under a changed live minimum).
@@ -421,7 +420,6 @@ contract FoundryTester is Test, Handlers {
         assertEq(ghosts.ecoFeeDespiteZeroRate, 0);
         _checkAll();
     }
-
 
     /// GL-39 (Medusa campaign, first harness version): a fixed-term request of ~19.5 USDC into the mezzanine tranche
     /// is split by the clearing and only ~5.04 USDC of it is minted there; that part is below the request-time minimum

@@ -158,6 +158,7 @@ abstract contract Base is StringUtils, Clamp, Deployer, Math {
     mapping(address => uint256) internal ghostRefunded; // assets returned by the PendingPool
     mapping(address => int256) internal ghostInterest; // interest credited during clearing (signed)
     mapping(address => uint256) internal ghostRedemptions; // count of redemptions (rounding slack)
+
     // D-2 ghosts: per lender, the lowest request-time minimum of the fixed-term requests since the lender last had no
     // pending deposit (stored +1, 0 = none), and the sole pending fixed-term request (if it is the only deposit NFT)
     struct FtReq {

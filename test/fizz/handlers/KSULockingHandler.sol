@@ -24,7 +24,14 @@ abstract contract KSULockingHandler is Properties {
         address a = toActor(actorSeed);
         uint256 n;
         for (; n < 64; ++n) {
-            try ksuLocking.userLock(a, n) returns (UserLock memory) {} catch { break; }
+            try ksuLocking.userLock(a, n) returns (
+                UserLock memory
+            ) {
+            // the lock exists: keep counting
+            }
+            catch {
+                break;
+            }
         }
         if (n == 0) return;
         uint256 id = lockSeed % n;

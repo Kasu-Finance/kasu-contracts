@@ -149,5 +149,4 @@ abstract contract Checks is Handlers {
     function inv_GL29_GL30_ksuLockingBooks() public {
         property_GL29_GL30_ksuLockingBooks();
     }
-
 }
