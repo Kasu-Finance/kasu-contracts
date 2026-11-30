@@ -232,7 +232,11 @@ export function getChainConfig(networkName: string): ChainConfig {
             poolAdminMultisig: process.env.POOL_ADMIN_MULTISIG || config.poolAdminMultisig,
             protocolFeeClaimer: process.env.PROTOCOL_FEE_CLAIMER || config.protocolFeeClaimer,
             lendingPoolAddresses: envPoolAddresses.length > 0 ? envPoolAddresses : config.lendingPoolAddresses,
-            // deploymentMode and protocolFeeReceiver are NOT overridable - they're chain-specific
+            // deploymentMode and protocolFeeReceiver are NOT overridable - they're chain-specific,
+            // except on local development networks, where DEPLOYMENT_MODE=full|lite runs either mode.
+            deploymentMode: isLocalNetwork(networkName)
+                ? localDeploymentMode(config.deploymentMode)
+                : config.deploymentMode,
         };
     }
 
@@ -274,6 +278,15 @@ export function getChainConfig(networkName: string): ChainConfig {
         isTestnet: process.env.IS_TESTNET === 'true',
         tenderlySupported: false, // Unknown chains default to no Tenderly support
     };
+}
+
+function localDeploymentMode(fallback: 'full' | 'lite'): 'full' | 'lite' {
+    const raw = (process.env.DEPLOYMENT_MODE ?? '').toLowerCase();
+    if (raw === '') return fallback;
+    if (raw !== 'full' && raw !== 'lite') {
+        throw new Error(`DEPLOYMENT_MODE must be "full" or "lite", got "${raw}"`);
+    }
+    return raw;
 }
 
 /**

@@ -13,30 +13,39 @@
  *   npx hardhat --network xdc run scripts/deploy_1.ts
  */
 
-import {
-    FixedTermDeposit__factory,
-    KasuAllowList__factory,
-    KasuController__factory,
-    KasuPoolExternalTVL__factory,
-    KSU__factory,
-    KSULocking__factory,
-    LendingPoolManager__factory,
-    ManualKsuPrice__factory,
-    MockUSDC__factory,
-    SystemVariables__factory,
-    UserLoyaltyRewards__factory,
-    UserManager__factory,
-} from '../typechain-types';
+import { KSULocking__factory, UserLoyaltyRewards__factory } from '../typechain-types';
 import { ContractTransactionResponse, parseEther } from 'ethers';
 import { SystemVariablesSetupStruct } from '../typechain-types/src/core/SystemVariables';
-import { deploymentFileFactory } from './_utils/deploymentFileFactory';
+import fs from 'fs';
+import {
+    deploymentFileFactory,
+    getDeploymentFilePath,
+} from './_utils/deploymentFileFactory';
+import {
+    classifyAddressBook,
+    moveAsideAborted,
+    partialBookMessage,
+    readAddressBook,
+    writeDeploymentMeta,
+} from './_utils/deploymentRecovery';
 import { deployFactory, deployOptions } from './_utils/deployFactory';
 import hre from 'hardhat';
 import { addLockPeriods } from './_modules/addLockPeriods';
 import { getAccounts } from './_modules/getAccounts';
 import { getChainConfig, isLocalNetwork } from './_config/chains';
-
-type DeploymentMode = 'full' | 'lite';
+import {
+    assertBeforeSend,
+    assertPlannedAddress,
+    deploymentSteps,
+    planAddresses,
+    planToMap,
+    resolveKsuInitialPrice,
+} from './_utils/deploymentPlan';
+import { assertTestMocksAllowed } from './_utils/testMockPolicy';
+import {
+    assertStateChecks,
+    checkDeploymentState,
+} from './_utils/deploymentState';
 
 function resolveBooleanEnv(name: string, defaultValue: boolean): boolean {
     const rawValue = process.env[name];
@@ -46,9 +55,25 @@ function resolveBooleanEnv(name: string, defaultValue: boolean): boolean {
     return rawValue.toLowerCase() === 'true';
 }
 
+/** Set once a fresh deployment starts; moves the half-written address book aside if the run fails. */
+let abortFreshDeployment: ((error: unknown) => void) | undefined;
+
 async function main() {
     const networkName = hre.network.name;
     const blockNumber = await hre.ethers.provider.getBlockNumber();
+
+    // Never build on a partial deployment: a book left by a failed run is refused, an empty one is replaced.
+    const { filePath: bookPath } = getDeploymentFilePath(networkName);
+    const existingBook = readAddressBook(bookPath);
+    if (existingBook) {
+        const { state, reason } = classifyAddressBook(existingBook);
+        if (state === 'partial') {
+            throw new Error(partialBookMessage(bookPath, reason));
+        }
+        if (state === 'empty') {
+            fs.unlinkSync(bookPath);
+        }
+    }
     const addressFile = deploymentFileFactory(networkName, blockNumber);
 
     const isNewDeployment = !addressFile.didFileInitiallyExist;
@@ -70,6 +95,11 @@ async function main() {
         'DEPLOY_SYSTEM_VARIABLES_TESTABLE',
         isLocal,
     );
+    // Test mocks (MockUSDC, SystemVariablesTestable) deploy on local networks only, whatever the environment says.
+    assertTestMocksAllowed(networkName, {
+        mockUsdc: deployMockUSDC,
+        systemVariablesTestable: deploySystemVariablesTestable,
+    });
     const deployUpdates = resolveBooleanEnv('DEPLOY_UPDATES', false);
     const verifySource = resolveBooleanEnv('VERIFY_SOURCE', !isLocal);
 
@@ -101,7 +131,10 @@ async function main() {
     console.log('admin account: ', adminAddress);
     console.log(`deployment mode: ${isLiteDeployment ? 'Lite' : 'Full'}`);
     console.log('deploy mock usdc: ', deployMockUSDC);
-    console.log('deploy system variables testable: ', deploySystemVariablesTestable);
+    console.log(
+        'deploy system variables testable: ',
+        deploySystemVariablesTestable,
+    );
     console.log('deploy updates: ', deployUpdates);
     console.log('verify source: ', verifySource);
     console.log('wrapped native: ', wrappedNativeAddress);
@@ -118,352 +151,401 @@ async function main() {
         deployerSigner,
     );
 
-    // deploy
+    // ------------------------------------------------------------------------------------------------------
+    // Atomic deployment. Every address is predicted from the deployer's nonce (see _utils/deploymentPlan.ts), so
+    // each proxy is created WITH its initializer call in the proxy constructor: no proxy is ever open, and the
+    // circular references (controller <-> LendingPoolManager <-> UserManager, ...) resolve without a second
+    // initialization transaction. Existing deployments (upgrade path) use the addresses of the deployment file.
+    // ------------------------------------------------------------------------------------------------------
     let tx: ContractTransactionResponse;
-    let ksuDeploymentAddress = '';
-    let ksu:
-        | ReturnType<typeof KSU__factory.connect>
-        | undefined;
+    const planOptions = { mode: deploymentMode, deployMockUsdc: deployMockUSDC };
+    const steps = deploymentSteps(planOptions);
+    // The deployer must have nothing in flight: a pending transaction would take a nonce the plan relies on.
+    const latestNonce = await hre.ethers.provider.getTransactionCount(deployerAddress, 'latest');
+    const pendingNonce = await hre.ethers.provider.getTransactionCount(deployerAddress, 'pending');
+    if (isNewDeployment && latestNonce !== pendingNonce) {
+        throw new Error(
+            `Deployer ${deployerAddress} has pending transactions (latest nonce ${latestNonce}, pending ${pendingNonce}). ` +
+                `Wait for them to be mined or replaced, then run again.`,
+        );
+    }
+    const plan = planAddresses(deployerAddress, pendingNonce, steps);
+    const planned = planToMap(plan);
+    const startNonces = Object.fromEntries(plan.map((p) => [p.name, p.startNonce]));
+
+    if (isNewDeployment) {
+        writeDeploymentMeta(bookPath, {
+            status: 'in-progress',
+            deployer: deployerAddress,
+            firstNonce: pendingNonce,
+        });
+        abortFreshDeployment = (error) => {
+            const moved = moveAsideAborted(bookPath, String(blockNumber));
+            console.error();
+            console.error('DEPLOYMENT ABORTED. What happened and what to do:');
+            console.error(`  - The run failed: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`);
+            console.error('  - Contracts it already created stay on chain, unused; none of them is open (every proxy');
+            console.error('    initializes in its constructor).');
+            console.error(`  - The half-written address book was moved to ${moved}`);
+            console.error('  - Fix the cause, make sure the deployer has no pending transactions, run deploy_1.ts again.');
+        };
+    }
+
+    /** Address of a contract of this deployment, known before it exists. */
+    const A = (name: string): string =>
+        isNewDeployment ? planned[name] : addressFile.getContractAddress(name);
+
+    /** Deploys one proxy with its initializer in the constructor and checks the plan held. */
+    const deployProxy = async (
+        name: string,
+        contractName: string,
+        options: ReturnType<typeof deployOptions>,
+        initializerArgs?: unknown[],
+    ): Promise<string> => {
+        if (isNewDeployment) {
+            assertBeforeSend({
+                name,
+                deployer: deployerAddress,
+                startNonce: startNonces[name],
+                planned: planned[name],
+                latestNonce: await hre.ethers.provider.getTransactionCount(deployerAddress, 'latest'),
+                pendingNonce: await hre.ethers.provider.getTransactionCount(deployerAddress, 'pending'),
+            });
+        }
+        const deployed = await deployTransparentProxy(
+            contractName,
+            options,
+            name,
+            initializerArgs,
+            isNewDeployment ? startNonces[name] : undefined,
+        );
+        if (isNewDeployment) {
+            assertPlannedAddress(name, planned[name], deployed);
+        }
+        return deployed;
+    };
+
+    const deployBeaconChecked = async (
+        name: string,
+        options: ReturnType<typeof deployOptions>,
+    ): Promise<string> => {
+        if (isNewDeployment) {
+            assertBeforeSend({
+                name,
+                deployer: deployerAddress,
+                startNonce: startNonces[name],
+                planned: planned[name],
+                latestNonce: await hre.ethers.provider.getTransactionCount(deployerAddress, 'latest'),
+                pendingNonce: await hre.ethers.provider.getTransactionCount(deployerAddress, 'pending'),
+            });
+        }
+        const deployed = await deployBeacon(
+            name,
+            options,
+            undefined,
+            isNewDeployment ? startNonces[name] : undefined,
+        );
+        if (isNewDeployment) {
+            assertPlannedAddress(name, planned[name], deployed);
+        }
+        return deployed;
+    };
+
+    const ksuInitialPrice = isLiteDeployment
+        ? undefined
+        : resolveKsuInitialPrice(process.env.KSU_INITIAL_PRICE, isLocal);
+
+    const systemVariablesSetup: SystemVariablesSetupStruct = {
+        // Use chain config if set (aligned to Thursday 06:00 UTC), otherwise default to 4 days ago
+        initialEpochStartTimestamp:
+            chainConfig.initialEpochStartTimestamp ??
+            Math.round(Date.now() / 1000) - 3600 * 24 * 4,
+        clearingPeriodLength: 3600 * 48,
+        performanceFee: 10_00,
+        loyaltyThresholds: isLiteDeployment ? [] : [1_00, 5_00],
+        defaultTrancheInterestChangeEpochDelay: 4,
+        ecosystemFeeRate: 0,
+        protocolFeeRate: 100_00,
+        protocolFeeReceiver: protocolFeeReceiver,
+    };
 
     if (!isLiteDeployment) {
-        ksuDeploymentAddress = await deployTransparentProxy(
-            'KSU',
-            deployOptions(deployerAddress, []),
-        );
-        ksu = KSU__factory.connect(ksuDeploymentAddress, adminSigner);
+        await deployProxy('KSU', 'KSU', deployOptions(deployerAddress, []), [
+            adminAddress,
+        ]);
     }
 
     if (deployMockUSDC) {
-        usdcAddress = await deployTransparentProxy(
-            'MockUSDC',
-            deployOptions(deployerAddress, []),
-            'USDC',
-        );
-        const usdc = MockUSDC__factory.connect(usdcAddress, adminSigner);
-        tx = await usdc.initialize();
-        await tx.wait(1);
+        // Local networks only (assertTestMocksAllowed above).
+        await deployProxy('USDC', 'MockUSDC', deployOptions(deployerAddress, []), []);
     } else {
         const existingAddresses = addressFile.getContractAddresses();
         if (!existingAddresses.USDC?.address) {
             addressFile.writeAddress('USDC', usdcAddress);
         }
     }
+    const usdc = deployMockUSDC ? A('USDC') : usdcAddress;
 
-    const kasuControllerDeploymentAddress = await deployTransparentProxy(
-        'KasuController',
-        deployOptions(deployerAddress, []),
-    );
-
-    const ksuLockingDeploymentAddress = await deployTransparentProxy(
-        isLiteDeployment ? 'KSULockingLite' : 'KSULocking',
-        deployOptions(
-            deployerAddress,
-            isLiteDeployment ? [] : [kasuControllerDeploymentAddress],
-        ),
+    await deployProxy(
         'KSULocking',
+        isLiteDeployment ? 'KSULockingLite' : 'KSULocking',
+        deployOptions(deployerAddress, isLiteDeployment ? [] : [A('KasuController')]),
+        isLiteDeployment ? undefined : [A('KSU'), usdc],
     );
-    const ksuLocking = !isLiteDeployment
-        ? KSULocking__factory.connect(ksuLockingDeploymentAddress, adminSigner)
-        : undefined;
 
-    let ksuPriceDeploymentAddress = '';
     if (isLiteDeployment) {
-        ksuPriceDeploymentAddress = await deployTransparentProxy(
-            'KsuPriceLite',
-            deployOptions(adminAddress, []),
-            'KsuPrice',
-        );
+        await deployProxy('KsuPrice', 'KsuPriceLite', deployOptions(adminAddress, []));
     } else {
-        const manualKsuPriceDeploymentAddress = await deployTransparentProxy(
-            'ManualKsuPrice',
-            deployOptions(adminAddress, []),
+        // Production price source: role-gated, bounded (never the test mock ManualKsuPrice). The first price is
+        // set atomically in the proxy constructor (initializePrice).
+        await deployProxy(
             'KsuPrice',
-        );
-        const manualKsuPriceAddress = ManualKsuPrice__factory.connect(
-            manualKsuPriceDeploymentAddress,
-            adminSigner,
-        );
-        tx = await manualKsuPriceAddress.setKsuTokenPrice(parseEther('2'));
-        await tx.wait(1);
-        ksuPriceDeploymentAddress = manualKsuPriceDeploymentAddress;
-    }
-
-    let systemVariablesDeploymentAddress;
-    if (deploySystemVariablesTestable) {
-        console.log('Deploying SystemVariablesTestable...');
-        systemVariablesDeploymentAddress = await deployTransparentProxy(
-            'SystemVariablesTestable',
-            deployOptions(deployerAddress, [
-                ksuPriceDeploymentAddress,
-                kasuControllerDeploymentAddress,
-            ]),
-            'SystemVariables',
-        );
-    } else {
-        console.log('Deploying SystemVariables...');
-        systemVariablesDeploymentAddress = await deployTransparentProxy(
-            'SystemVariables',
-            deployOptions(deployerAddress, [
-                ksuPriceDeploymentAddress,
-                kasuControllerDeploymentAddress,
-            ]),
+            'KsuPriceManual',
+            {
+                ...deployOptions(adminAddress, [A('KasuController')]),
+                initializer: 'initializePrice',
+            },
+            [parseEther(ksuInitialPrice as string)],
         );
     }
 
-    const fixedTermDepositAddress = await deployTransparentProxy(
-        'FixedTermDeposit',
-        deployOptions(deployerAddress, [systemVariablesDeploymentAddress]),
+    console.log(
+        deploySystemVariablesTestable
+            ? 'Deploying SystemVariablesTestable...'
+            : 'Deploying SystemVariables...',
+    );
+    await deployProxy(
+        'SystemVariables',
+        deploySystemVariablesTestable ? 'SystemVariablesTestable' : 'SystemVariables',
+        deployOptions(deployerAddress, [A('KsuPrice'), A('KasuController')]),
+        [systemVariablesSetup],
     );
 
-    const fixedTermDeposit = FixedTermDeposit__factory.connect(
-        fixedTermDepositAddress,
-        adminSigner,
-    )
+    await deployProxy(
+        'FixedTermDeposit',
+        'FixedTermDeposit',
+        deployOptions(deployerAddress, [A('SystemVariables')]),
+        [A('LendingPoolManager'), A('ClearingCoordinator')],
+    );
 
-    const userLoyaltyRewardsDeploymentAddress = await deployTransparentProxy(
+    await deployProxy(
+        'UserLoyaltyRewards',
         isLiteDeployment ? 'UserLoyaltyRewardsLite' : 'UserLoyaltyRewards',
         deployOptions(
             deployerAddress,
             isLiteDeployment
                 ? []
-                : [
-                      ksuPriceDeploymentAddress,
-                      ksuDeploymentAddress,
-                      kasuControllerDeploymentAddress,
-                  ],
+                : [A('KsuPrice'), A('KSU'), A('KasuController')],
         ),
-        'UserLoyaltyRewards',
+        isLiteDeployment ? undefined : [A('UserManager'), true],
     );
 
-    const userManagerDeploymentAddress = await deployTransparentProxy(
-        isLiteDeployment ? 'UserManagerLite' : 'UserManager',
-        deployOptions(deployerAddress, [
-            systemVariablesDeploymentAddress,
-            ksuLockingDeploymentAddress,
-            userLoyaltyRewardsDeploymentAddress,
-        ]),
-        'UserManager',
-    );
-    const userManager = UserManager__factory.connect(
-        userManagerDeploymentAddress,
-        adminSigner,
-    );
-
-    const swapperProxyAddress = await deployTransparentProxy(
+    await deployProxy(
         'Swapper',
-        deployOptions(deployerAddress, [kasuControllerDeploymentAddress]),
+        'Swapper',
+        deployOptions(deployerAddress, [A('KasuController')]),
     );
 
-    const lendingPoolManagerDeploymentAddress = await deployTransparentProxy(
+    await deployProxy(
+        'LendingPoolManager',
         'LendingPoolManager',
         deployOptions(deployerAddress, [
-            fixedTermDepositAddress,
-            usdcAddress,
-            kasuControllerDeploymentAddress,
+            A('FixedTermDeposit'),
+            usdc,
+            A('KasuController'),
             wrappedNativeAddress,
-            swapperProxyAddress,
+            A('Swapper'),
         ]),
+        [
+            A('LendingPoolFactory'),
+            A('KasuAllowList'),
+            A('UserManager'),
+            A('ClearingCoordinator'),
+        ],
     );
 
-    const feeManagerDeploymentAddress = await deployTransparentProxy(
+    // The controller is initialized in its constructor with the LendingPoolManager as registry (it verifies the
+    // manager has code and points back at this controller) and the factory's role. It is deployed after the
+    // manager, whose implementation only needs the controller's predicted address.
+    await deployProxy(
+        'KasuController',
+        'KasuController',
+        deployOptions(deployerAddress, []),
+        [
+            adminAddress, // KASU_ADMIN (also grants ROLE_LENDING_POOL_FACTORY to factory)
+            A('LendingPoolFactory'),
+            A('LendingPoolManager'),
+        ],
+    );
+
+    await deployProxy(
+        'UserManager',
+        isLiteDeployment ? 'UserManagerLite' : 'UserManager',
+        deployOptions(deployerAddress, [
+            A('SystemVariables'),
+            A('KSULocking'),
+            A('UserLoyaltyRewards'),
+        ]),
+        [A('LendingPoolManager')],
+    );
+
+    await deployProxy(
+        'FeeManager',
         isLiteDeployment ? 'ProtocolFeeManagerLite' : 'FeeManager',
         deployOptions(deployerAddress, [
-            usdcAddress,
-            systemVariablesDeploymentAddress,
-            kasuControllerDeploymentAddress,
-            ksuLockingDeploymentAddress,
-            lendingPoolManagerDeploymentAddress,
+            usdc,
+            A('SystemVariables'),
+            A('KasuController'),
+            A('KSULocking'),
+            A('LendingPoolManager'),
         ]),
-        'FeeManager',
     );
 
-    const kasuAllowListDeploymentAddress = await deployTransparentProxy(
+    await deployProxy(
         'KasuAllowList',
-        deployOptions(deployerAddress, [kasuControllerDeploymentAddress]),
-    );
-    const kasuAllowList = KasuAllowList__factory.connect(
-        kasuAllowListDeploymentAddress,
-        adminSigner,
+        'KasuAllowList',
+        deployOptions(deployerAddress, [A('KasuController')]),
+        [A('LendingPoolManager'), nexeraIdSigner],
     );
 
     // clearing
-    const clearingCoordinatorDeploymentAddress = await deployTransparentProxy(
+    await deployProxy(
+        'ClearingCoordinator',
         'ClearingCoordinator',
         deployOptions(adminAddress, [
-            systemVariablesDeploymentAddress,
-            userManagerDeploymentAddress,
-            fixedTermDepositAddress,
-            lendingPoolManagerDeploymentAddress,
+            A('SystemVariables'),
+            A('UserManager'),
+            A('FixedTermDeposit'),
+            A('LendingPoolManager'),
         ]),
     );
 
-    const acceptedRequestsCalculationDeployment = await deployTransparentProxy(
+    await deployProxy(
+        'AcceptedRequestsCalculation',
         'AcceptedRequestsCalculation',
         deployOptions(adminAddress, []),
     );
 
-    // beacons
-
-    const lendingPoolBeaconAddress = await deployBeacon(
+    // beacons (their implementations are not initializable; the factory initializes each pool atomically)
+    await deployBeaconChecked(
         'LendingPool',
         deployOptions(
             deployerAddress,
             [
-                systemVariablesDeploymentAddress,
-                lendingPoolManagerDeploymentAddress,
-                clearingCoordinatorDeploymentAddress,
-                feeManagerDeploymentAddress,
-                fixedTermDepositAddress,
-                usdcAddress,
+                A('SystemVariables'),
+                A('LendingPoolManager'),
+                A('ClearingCoordinator'),
+                A('FeeManager'),
+                A('FixedTermDeposit'),
+                usdc,
             ],
             'beacon',
         ),
     );
 
-    const pendingPoolBeaconAddress = await deployBeacon(
+    await deployBeaconChecked(
         'PendingPool',
         deployOptions(
             deployerAddress,
             [
-                systemVariablesDeploymentAddress,
-                usdcAddress,
-                lendingPoolManagerDeploymentAddress,
-                userManagerDeploymentAddress,
-                clearingCoordinatorDeploymentAddress,
-                acceptedRequestsCalculationDeployment,
-                fixedTermDepositAddress,
+                A('SystemVariables'),
+                usdc,
+                A('LendingPoolManager'),
+                A('UserManager'),
+                A('ClearingCoordinator'),
+                A('AcceptedRequestsCalculation'),
+                A('FixedTermDeposit'),
             ],
             'beacon',
         ),
     );
 
-    const lendingPoolTrancheBeaconAddress = await deployBeacon(
+    await deployBeaconChecked(
         'LendingPoolTranche',
         deployOptions(
             deployerAddress,
-            [userManagerDeploymentAddress, fixedTermDepositAddress, lendingPoolManagerDeploymentAddress, usdcAddress],
+            [
+                A('UserManager'),
+                A('FixedTermDeposit'),
+                A('LendingPoolManager'),
+                usdc,
+            ],
             'beacon',
         ),
     );
 
-    const lendingPoolFactoryAddress = await deployTransparentProxy(
+    await deployProxy(
+        'LendingPoolFactory',
         'LendingPoolFactory',
         deployOptions(deployerAddress, [
-            pendingPoolBeaconAddress,
-            lendingPoolBeaconAddress,
-            lendingPoolTrancheBeaconAddress,
-            kasuControllerDeploymentAddress,
-            lendingPoolManagerDeploymentAddress,
-            systemVariablesDeploymentAddress,
+            A('PendingPool'),
+            A('LendingPool'),
+            A('LendingPoolTranche'),
+            A('KasuController'),
+            A('LendingPoolManager'),
+            A('SystemVariables'),
         ]),
     );
 
-    const ksuLockBonusDeploymentAddress = await deployTransparentProxy(
-        'KSULockBonus',
-        deployOptions(deployerAddress, []),
-    );
+    // KSULockBonus initializes atomically in the proxy constructor; its initializer accepts no other caller
+    // except the proxy admin (through upgradeAndCall).
+    if (!isLiteDeployment) {
+        await deployProxy(
+            'KSULockBonus',
+            'KSULockBonus',
+            {
+                ...deployOptions(deployerAddress, []),
+                initializer: 'initialize',
+            },
+            [A('KSULocking'), A('KSU')],
+        );
+    }
 
-    const kasuPoolExternalTVLAddress = await deployTransparentProxy(
+    await deployProxy(
         'KasuPoolExternalTVL',
-        deployOptions(deployerAddress, [kasuControllerDeploymentAddress]),
+        'KasuPoolExternalTVL',
+        deployOptions(deployerAddress, [A('KasuController')]),
+        [externalTVLBaseURI],
     );
 
-    const userLoyaltyRewards = !isLiteDeployment
-        ? UserLoyaltyRewards__factory.connect(
-              userLoyaltyRewardsDeploymentAddress,
-              adminSigner,
-          )
+    const ksuLocking = !isLiteDeployment
+        ? KSULocking__factory.connect(A('KSULocking'), adminSigner)
         : undefined;
+    const userLoyaltyRewards = !isLiteDeployment
+        ? UserLoyaltyRewards__factory.connect(A('UserLoyaltyRewards'), adminSigner)
+        : undefined;
+    const feeManagerDeploymentAddress = A('FeeManager');
+    const userManagerDeploymentAddress = A('UserManager');
+    const ksuLockBonusDeploymentAddress = isLiteDeployment ? '' : A('KSULockBonus');
 
-    // initialize
+    // Every proxy is initialized by now. Fail the run (and say what) if the chain disagrees.
     if (isNewDeployment) {
-        if (!isLiteDeployment && ksu && ksuLocking) {
-            tx = await ksu.initialize(adminAddress);
-            await tx.wait(1);
-
-            tx = await ksuLocking.initialize(ksuDeploymentAddress, usdcAddress);
-            await tx.wait(1);
-        }
-
-        tx = await userManager.initialize(lendingPoolManagerDeploymentAddress);
-        await tx.wait(1);
-
-        tx = await kasuAllowList.initialize(
-            lendingPoolManagerDeploymentAddress,
-            nexeraIdSigner,
+        const addresses = addressFile.getContractAddresses();
+        assertStateChecks(
+            await checkDeploymentState({
+                provider: hre.ethers.provider,
+                networkName,
+                mode: deploymentMode,
+                addresses,
+                expectedAdmins: [adminAddress],
+                forbiddenAdmins:
+                    deployerAddress.toLowerCase() === adminAddress.toLowerCase()
+                        ? []
+                        : [deployerAddress],
+                wrappedNative: wrappedNativeAddress,
+            }),
         );
-        await tx.wait(1);
-
-        const kasuController = KasuController__factory.connect(
-            kasuControllerDeploymentAddress,
-            adminSigner,
-        );
-        tx = await kasuController.initialize(
-            adminAddress, // KASU_ADMIN (also grants ROLE_LENDING_POOL_FACTORY to factory)
-            lendingPoolFactoryAddress,
-        );
-        await tx.wait(1);
-
-        tx = await fixedTermDeposit.initialize(lendingPoolManagerDeploymentAddress, clearingCoordinatorDeploymentAddress);
-
-        await tx.wait(1);
-
-        const lendingPoolManager = LendingPoolManager__factory.connect(
-            lendingPoolManagerDeploymentAddress,
-            adminSigner,
-        );
-        tx = await lendingPoolManager.initialize(
-            lendingPoolFactoryAddress,
-            kasuAllowListDeploymentAddress,
-            userManagerDeploymentAddress,
-            clearingCoordinatorDeploymentAddress,
-        );
-        await tx.wait(1);
-
-        const systemVariables = SystemVariables__factory.connect(
-            systemVariablesDeploymentAddress,
-            adminSigner,
-        );
-        const systemVariablesSetup: SystemVariablesSetupStruct = {
-            // Use chain config if set (aligned to Thursday 06:00 UTC), otherwise default to 4 days ago
-            initialEpochStartTimestamp: chainConfig.initialEpochStartTimestamp ?? Math.round(Date.now() / 1000) - 3600 * 24 * 4,
-            clearingPeriodLength: 3600 * 48,
-            performanceFee: 10_00,
-            loyaltyThresholds: isLiteDeployment ? [] : [1_00, 5_00],
-            defaultTrancheInterestChangeEpochDelay: 4,
-            ecosystemFeeRate: 0,
-            protocolFeeRate: 100_00,
-            protocolFeeReceiver: protocolFeeReceiver,
-        };
-        console.info('Initializing System Variables', adminAddress);
-        tx = await systemVariables.initialize(systemVariablesSetup);
-        await tx.wait(1);
-        console.log('System Variables initialized');
-
-        if (!isLiteDeployment && userLoyaltyRewards) {
-            tx = await userLoyaltyRewards.initialize(
-                userManagerDeploymentAddress,
-                true,
-            );
-            await tx.wait(1);
-        }
-
-        // Initialize KasuPoolExternalTVL (external TVL tracking)
-        const kasuPoolExternalTVL = KasuPoolExternalTVL__factory.connect(
-            kasuPoolExternalTVLAddress,
-            adminSigner,
-        );
-        tx = await kasuPoolExternalTVL.initialize(externalTVLBaseURI);
-        await tx.wait(1);
-        console.log('KasuPoolExternalTVL initialized');
+        console.log('Deployment state verified: every proxy initialized, registry set, roles as expected');
     }
 
     // initial values
-    if (isNewDeployment && !isLiteDeployment && ksuLocking && userLoyaltyRewards) {
-        tx = await ksuLocking.setCanEmitFees(
-            feeManagerDeploymentAddress,
-            true,
-        );
+    if (
+        isNewDeployment &&
+        !isLiteDeployment &&
+        ksuLocking &&
+        userLoyaltyRewards
+    ) {
+        tx = await ksuLocking.setCanEmitFees(feeManagerDeploymentAddress, true);
         await tx.wait(1);
 
         tx = await ksuLocking.setCanSetFeeRecipient(
@@ -481,6 +563,15 @@ async function main() {
         await addLockPeriods(ksuLocking, ksuLockBonusDeploymentAddress);
     }
 
+    if (isNewDeployment) {
+        writeDeploymentMeta(bookPath, {
+            status: 'complete',
+            deployer: deployerAddress,
+            firstNonce: pendingNonce,
+        });
+        abortFreshDeployment = undefined;
+    }
+
     // NOTE: Role grants and ownership transfers are NOT done here
     // Run deploy_2.ts after verifying the deployment is correct
 
@@ -493,7 +584,9 @@ async function main() {
     console.log('Admin/Deployer still has full permissions.');
     console.log();
     console.log('Next steps:');
-    console.log('1. Verify deployment is correct (run smoke tests, check configs)');
+    console.log(
+        '1. Verify deployment is correct (run smoke tests, check configs)',
+    );
     console.log('2. Create lending pools if needed');
     console.log('3. Run deploy_2.ts to finalize permissions and ownership');
     console.log();
@@ -501,5 +594,6 @@ async function main() {
 
 main().catch((error) => {
     console.error(error);
+    abortFreshDeployment?.(error);
     process.exitCode = 1;
 });

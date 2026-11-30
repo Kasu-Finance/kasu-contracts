@@ -1,6 +1,10 @@
 import hre, { upgrades } from 'hardhat';
-import { deploymentFileFactory } from '../_utils/deploymentFileFactory';
+import { getDeploymentFilePath } from '../_utils/deploymentFileFactory';
+import { readAddressBook } from '../_utils/deploymentRecovery';
 import { getChainConfig } from '../_config/chains';
+import { checkDeploymentState } from '../_utils/deploymentState';
+import { finalPhaseForbiddenAdmins } from '../_utils/deploymentWiring';
+import { resolvePhase1Admin } from '../_utils/phaseAdmin';
 import { getAccounts } from '../_modules/getAccounts';
 import {
     KasuController__factory,
@@ -401,7 +405,6 @@ async function validateProtocolFeeReceiver(
 async function main() {
     const networkName = hre.network.name;
     const blockNumber = await hre.ethers.provider.getBlockNumber();
-    const addressFile = deploymentFileFactory(networkName, blockNumber);
     const chainConfig = getChainConfig(networkName);
 
     console.log('\n========================================');
@@ -455,7 +458,13 @@ async function main() {
     }
     console.log();
 
-    const addresses = addressFile.getContractAddresses() as Record<string, AddressEntry>;
+    const book = readAddressBook(getDeploymentFilePath(networkName).filePath);
+    if (!book) {
+        console.error(`❌ No deployment file for network ${networkName}`);
+        process.exitCode = 1;
+        return;
+    }
+    const addresses = book as Record<string, AddressEntry>;
 
     // Verify required contracts exist
     const requiredContracts = ['KasuController', 'SystemVariables'];
@@ -499,6 +508,27 @@ async function main() {
         addresses.SystemVariables!.address!,
     );
     allResults.push(...protocolResults);
+
+    // 3b. Validate deployment state (initialization, registry, price contract, test mocks)
+    console.log('📋 Validating Deployment State...\n');
+    const stateResults = await checkDeploymentState({
+        provider: hre.ethers.provider,
+        networkName,
+        mode: chainConfig.deploymentMode,
+        addresses,
+        expectedAdmins: kasuMultisig ? [kasuMultisig] : [],
+        forbiddenAdmins: kasuMultisig
+            ? finalPhaseForbiddenAdmins({
+                  multisig: kasuMultisig,
+                  admin: await resolvePhase1Admin(networkName),
+                  deployer: deployerAddress,
+                  revoked: chainConfig.revokedAdminAddresses,
+              })
+            : [],
+        wrappedNative: chainConfig.wrappedNativeAddress,
+        usdc: chainConfig.usdcAddress,
+    });
+    allResults.push(...stateResults);
 
     // 4. Validate pool-specific roles
     const poolValidationResults: PoolValidationResult[] = [];

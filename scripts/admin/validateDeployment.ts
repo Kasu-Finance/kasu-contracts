@@ -1,8 +1,12 @@
 import hre, { upgrades } from 'hardhat';
 import * as dotenv from 'dotenv';
 import * as path from 'path';
-import { deploymentFileFactory } from '../_utils/deploymentFileFactory';
 import { getChainConfig } from '../_config/chains';
+import { checkDeploymentState } from '../_utils/deploymentState';
+import { finalPhaseForbiddenAdmins } from '../_utils/deploymentWiring';
+import { resolvePhase1Admin } from '../_utils/phaseAdmin';
+import { getDeploymentFilePath } from '../_utils/deploymentFileFactory';
+import { readAddressBook } from '../_utils/deploymentRecovery';
 
 type DeploymentMode = 'full' | 'lite';
 
@@ -46,7 +50,7 @@ function getContractName(exportName: string, mode: DeploymentMode): string {
     } else {
         // Full mode
         const fullMap: Record<string, string> = {
-            KsuPrice: 'ManualKsuPrice',
+            KsuPrice: 'KsuPriceManual',
         };
         return fullMap[exportName] || exportName;
     }
@@ -672,25 +676,24 @@ async function main() {
     dotenv.config({ path: path.join(__dirname, '..', '_env', `.${networkName}.env`) });
 
     const blockNumber = await hre.ethers.provider.getBlockNumber();
-    const addressFile = deploymentFileFactory(networkName, blockNumber);
 
     // Get chain config (includes deployment mode)
     const chainConfig = getChainConfig(networkName);
     const deploymentMode = chainConfig.deploymentMode;
 
-    let addresses: Record<string, AddressEntry>;
-    try {
-        addresses = addressFile.getContractAddresses() as Record<
-            string,
-            AddressEntry
-        >;
-    } catch (error) {
+    // Read-only: the address file is never created or changed here.
+    // ADDRESS_BOOK: another (read-only) copy of the book, e.g. the rehearsal's copy with the fork's KASU entry
+    const book = readAddressBook(process.env.ADDRESS_BOOK ?? getDeploymentFilePath(networkName).filePath);
+    if (!book) {
         console.error(`No deployment file found for network: ${networkName}`);
         process.exitCode = 1;
         return;
     }
+    const addresses = book as Record<string, AddressEntry>;
+    // STATE_ONLY=true: only the initialization / wiring / roles checks (chain reads, no explorer, no bytecode diff).
+    const stateOnly = process.env.STATE_ONLY === 'true';
 
-    const autoVerify = process.env.AUTO_VERIFY !== 'false'; // enabled by default
+    const autoVerify = !stateOnly && process.env.AUTO_VERIFY !== 'false'; // enabled by default
 
     // Get explorer config
     const explorerConfig = getExplorerApiConfig(networkName);
@@ -705,12 +708,12 @@ async function main() {
 
     // Filter out metadata entries (network, startBlock at root level)
     const contractEntries = Object.entries(addresses).filter(
-        ([name]) => !['network', 'startBlock'].includes(name),
+        ([name]) => !['network', 'startBlock', 'deployment'].includes(name),
     );
 
     console.log(`Checking ${contractEntries.length} contracts...`);
 
-    for (const [name, entry] of contractEntries) {
+    for (const [name, entry] of stateOnly ? [] : contractEntries) {
         if (!entry || !entry.address) {
             continue;
         }
@@ -857,11 +860,40 @@ async function main() {
         }
     }
 
+    // State checks: every proxy initialized, registry set, KsuPriceManual, roles, no test mocks.
+    const phase1Admin = await resolvePhase1Admin(networkName);
+    const stateChecks = await checkDeploymentState({
+        provider: hre.ethers.provider,
+        networkName,
+        mode: deploymentMode,
+        addresses,
+        expectedAdmins: chainConfig.kasuMultisig ? [chainConfig.kasuMultisig] : [],
+        forbiddenAdmins: chainConfig.kasuMultisig
+            ? finalPhaseForbiddenAdmins({
+                  multisig: chainConfig.kasuMultisig,
+                  admin: phase1Admin,
+                  deployer: process.env.DEPLOYER_ADDRESS,
+                  revoked: chainConfig.revokedAdminAddresses,
+              })
+            : [],
+        wrappedNative: chainConfig.wrappedNativeAddress,
+        usdc: chainConfig.usdcAddress,
+    });
+    const stateFailed = stateChecks.filter((c) => !c.passed);
+    console.log(`\nSTATE CHECKS: ${stateChecks.length - stateFailed.length}/${stateChecks.length} passed`);
+    for (const c of stateChecks) {
+        console.log(`  ${c.passed ? '✓' : '✗'} [${c.category}] ${c.message}`);
+    }
+    if (stateFailed.length > 0) {
+        process.exitCode = 1;
+    }
+
     console.log();
     console.log('='.repeat(60));
     console.log(
         `Summary: ${bytecodeOk.length} bytecode OK, ${bytecodeMismatch.length} bytecode mismatch, `
-        + `${bytecodeUnknown.length} unknown, ${sourceDrift.length} source drift, ${notVerified.length} not verified`,
+        + `${bytecodeUnknown.length} unknown, ${sourceDrift.length} source drift, ${notVerified.length} not verified, `
+        + `${stateFailed.length} state check failures`,
     );
 }
 
