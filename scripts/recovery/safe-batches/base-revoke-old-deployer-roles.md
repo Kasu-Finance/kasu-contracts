@@ -94,7 +94,8 @@ Base with no FAILs.
 
 Kasu Safe nonce 24, tx
 [`0x980c1744cf5b42f2176d01b62d4f28d8975c91cb4b35c9b1b45b1b8e4e74ceb1`](https://basescan.org/tx/0x980c1744cf5b42f2176d01b62d4f28d8975c91cb4b35c9b1b45b1b8e4e74ceb1),
-Base block 52572951, 715,151 gas, `ExecutionSuccess`. Events: 19 role grants, 18 role revokes,
-2× draw-recipient update (Invoice Financing, Taxation Funding).
+Base block 52572951, 715,151 gas, `ExecutionSuccess`. Events: 19× `RoleRevoked`
+(13 old deployer, 4 stray, 2 temporary admin), 11× `RoleGranted`, 2× draw-recipient update
+(Invoice Financing, Taxation Funding).
 `./base-revoke-old-deployer-roles.check.sh post` re-run on 2026-12-07 at block 67434686: `ALL OK`.
 The old deployer holds no controller role and no pool role on Base.
