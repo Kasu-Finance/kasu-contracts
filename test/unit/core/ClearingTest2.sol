@@ -4,6 +4,11 @@ pragma solidity 0.8.23;
 import "../_utils/LendingPoolTestUtils.sol";
 
 contract ClearingTest2 is LendingPoolTestUtils {
+    /// @dev Step 4 places each deposit request within one asset unit of its pro-rata share per tranche (F3: the
+    /// per-group totals are exact, so a request may receive one unit less or more than the old per-request
+    /// round-up gave it). One asset unit (6 decimals) is 1e12 tranche shares (18 decimals).
+    uint256 internal constant ONE_ASSET_IN_SHARES = 1e12 + 3;
+
     function setUp() public {
         __baseTestUtils_setUp();
         __locking_setUp();
@@ -80,12 +85,12 @@ contract ClearingTest2 is LendingPoolTestUtils {
         assertApproxEqAbs(lendingPool.balanceOf(lpd.tranches[0]), 11_000 * 1e6, 3);
 
         // S0: 15K -> S 10K + 0.1 * 10K: 11_000 / 15_000 * 1_000
-        assertApproxEqAbs(tranche.balanceOf(alice), 733333334000000000000, 3);
-        assertApproxEqAbs(tranche.balanceOf(bob), 1466666667000000000000, 3);
-        assertApproxEqAbs(tranche.balanceOf(carol), 3666666667000000000000, 3);
-        assertApproxEqAbs(tranche.balanceOf(david), 366666667000000000000, 3);
-        assertApproxEqAbs(tranche.balanceOf(user5), 1833333334000000000000, 3);
-        assertApproxEqAbs(tranche.balanceOf(user6), 2933333334000000000000, 3);
+        assertApproxEqAbs(tranche.balanceOf(alice), 733333334000000000000, ONE_ASSET_IN_SHARES);
+        assertApproxEqAbs(tranche.balanceOf(bob), 1466666667000000000000, ONE_ASSET_IN_SHARES);
+        assertApproxEqAbs(tranche.balanceOf(carol), 3666666667000000000000, ONE_ASSET_IN_SHARES);
+        assertApproxEqAbs(tranche.balanceOf(david), 366666667000000000000, ONE_ASSET_IN_SHARES);
+        assertApproxEqAbs(tranche.balanceOf(user5), 1833333334000000000000, ONE_ASSET_IN_SHARES);
+        assertApproxEqAbs(tranche.balanceOf(user6), 2933333334000000000000, ONE_ASSET_IN_SHARES);
 
         // ### ARRANGE ###
         skip(1 days);
@@ -120,8 +125,8 @@ contract ClearingTest2 is LendingPoolTestUtils {
         assertApproxEqAbs(lendingPool.totalSupply(), 10_000 * 1e6, 3);
 
         // user balances
-        assertApproxEqAbs(tranche.balanceOf(carol), 3166666667000000000000, 3);
-        assertApproxEqAbs(tranche.balanceOf(user5), 1333333334000000000000, 3);
+        assertApproxEqAbs(tranche.balanceOf(carol), 3166666667000000000000, ONE_ASSET_IN_SHARES);
+        assertApproxEqAbs(tranche.balanceOf(user5), 1333333334000000000000, ONE_ASSET_IN_SHARES);
     }
 
     function test_clearing_lendingPoolTwoTranches() public {
@@ -205,12 +210,12 @@ contract ClearingTest2 is LendingPoolTestUtils {
         ILendingPoolTranche seniorTranche = ILendingPoolTranche(lpd.tranches[1]);
 
         // J0 15K -> M 3.4: 3.4K / 15K * deposit
-        assertApproxEqAbs(juniorTranche.balanceOf(alice), 226666667000000000000, 3);
-        assertApproxEqAbs(juniorTranche.balanceOf(bob), 453333334000000000000, 3);
-        assertApproxEqAbs(juniorTranche.balanceOf(carol), 1133333334000000000000, 3);
-        assertApproxEqAbs(juniorTranche.balanceOf(david), 113333334000000000000, 3);
-        assertApproxEqAbs(juniorTranche.balanceOf(user5), 566666667000000000000, 3);
-        assertApproxEqAbs(juniorTranche.balanceOf(user6), 906666667000000000000, 3);
+        assertApproxEqAbs(juniorTranche.balanceOf(alice), 226666667000000000000, ONE_ASSET_IN_SHARES);
+        assertApproxEqAbs(juniorTranche.balanceOf(bob), 453333334000000000000, ONE_ASSET_IN_SHARES);
+        assertApproxEqAbs(juniorTranche.balanceOf(carol), 1133333334000000000000, ONE_ASSET_IN_SHARES);
+        assertApproxEqAbs(juniorTranche.balanceOf(david), 113333334000000000000, ONE_ASSET_IN_SHARES);
+        assertApproxEqAbs(juniorTranche.balanceOf(user5), 566666667000000000000, ONE_ASSET_IN_SHARES);
+        assertApproxEqAbs(juniorTranche.balanceOf(user6), 906666667000000000000, ONE_ASSET_IN_SHARES);
 
         // S0 12K -> S 15.3K
         assertApproxEqAbs(seniorTranche.balanceOf(user7), 4_000 * 1e18, 3);
@@ -219,12 +224,12 @@ contract ClearingTest2 is LendingPoolTestUtils {
         assertApproxEqAbs(seniorTranche.balanceOf(user10), 1_000 * 1e18, 3);
 
         // J0 15K -> S 15.3K - 12K = 3.3k : 3.3K / 15K * deposit
-        assertApproxEqAbs(seniorTranche.balanceOf(alice), 220000000000000000000, 3);
-        assertApproxEqAbs(seniorTranche.balanceOf(bob), 440000000000000000000, 3);
-        assertApproxEqAbs(seniorTranche.balanceOf(carol), 1100000000000000000000, 3);
-        assertApproxEqAbs(seniorTranche.balanceOf(david), 110000000000000000000, 3);
-        assertApproxEqAbs(seniorTranche.balanceOf(user5), 550000000000000000000, 3);
-        assertApproxEqAbs(seniorTranche.balanceOf(user6), 880000000000000000000, 3);
+        assertApproxEqAbs(seniorTranche.balanceOf(alice), 220000000000000000000, ONE_ASSET_IN_SHARES);
+        assertApproxEqAbs(seniorTranche.balanceOf(bob), 440000000000000000000, ONE_ASSET_IN_SHARES);
+        assertApproxEqAbs(seniorTranche.balanceOf(carol), 1100000000000000000000, ONE_ASSET_IN_SHARES);
+        assertApproxEqAbs(seniorTranche.balanceOf(david), 110000000000000000000, ONE_ASSET_IN_SHARES);
+        assertApproxEqAbs(seniorTranche.balanceOf(user5), 550000000000000000000, ONE_ASSET_IN_SHARES);
+        assertApproxEqAbs(seniorTranche.balanceOf(user6), 880000000000000000000, ONE_ASSET_IN_SHARES);
 
         // J0 15K -> rejected 15K - 3.3K - 3.4K = 8.3K : 8.3K / 15K * deposits
         assertApproxEqAbs(mockUsdc.balanceOf(alice), 553333333, 3);
@@ -270,7 +275,7 @@ contract ClearingTest2 is LendingPoolTestUtils {
         assertApproxEqAbs(lendingPool.totalSupply(), 17_200 * 1e6, 6);
 
         // user balances
-        assertApproxEqAbs(juniorTranche.balanceOf(carol), 633333334000000000000, 3);
+        assertApproxEqAbs(juniorTranche.balanceOf(carol), 633333334000000000000, ONE_ASSET_IN_SHARES);
         assertApproxEqAbs(seniorTranche.balanceOf(user8), 1_000 * 1e18, 3);
     }
 }

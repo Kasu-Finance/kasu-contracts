@@ -70,6 +70,8 @@ interface IKSULocking is IERC20 {
     function userTotalDeposits(address) external view returns (uint256);
     function userLock(address, uint256) external view returns (UserLock memory);
     function rewards(address user) external view returns (uint256);
+    function canDistributeFees() external view returns (bool);
+    function rKSUBalanceAt(address user, uint256 timestamp) external view returns (uint256);
 
     /* ========== EXTERNAL MUTATIVE FUNCTIONS ========== */
 
@@ -88,6 +90,7 @@ interface IKSULocking is IERC20 {
     function emergencyWithdraw(EmergencyWithdrawInput[] calldata emergencyWithdrawInput, address receiver) external;
 
     function emitFees(uint256 amount) external;
+    function activateMaturedFeeShares() external;
 
     function enableFeesForUser(address user) external;
     function disableFeesForUser(address user) external;
@@ -113,6 +116,11 @@ interface IKSULocking is IERC20 {
     event CanSetFeeRecipientSet(address indexed feeRecipientSetter, bool canSetFeeRecipient);
     event FeesEnabledForUser(address indexed user);
     event FeesDisabledForUser(address indexed user);
+    event KsuTokenMigrated(address indexed oldKsuToken, address indexed newKsuToken);
+    event LegacyStateSettled(address indexed user, uint256 legacyLocks, uint256 rKSUBurned, uint256 feesBooked);
+    event LegacyLockWithdrawn(
+        address indexed user, uint256 indexed lockId, address indexed legacyKsuToken, uint256 amount, address receiver
+    );
 
     /* ========== ERRORS ========== */
 
@@ -126,4 +134,6 @@ interface IKSULocking is IERC20 {
     error UserUnlockAmountTooHigh(uint256 userLockId, uint256 lockAmount, uint256 requestedUnlockAmount);
     error AddressCannotSetFeeRecipient(address badFeeRecipientSetter);
     error NoEligibleFeeRecipients();
+    error OnlyProxyAdmin(address caller);
+    error KsuTokenMigrationNotAllowed();
 }

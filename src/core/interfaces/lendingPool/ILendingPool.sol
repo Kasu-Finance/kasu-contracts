@@ -4,6 +4,7 @@ pragma solidity 0.8.23;
 import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ClearingConfiguration} from "../clearing/IClearingStepsData.sol";
 import "./ILendingPoolFactory.sol";
+import "./IClaimableAssets.sol";
 
 /**
  * @notice Lending pool address information.
@@ -47,7 +48,7 @@ struct TrancheConfig {
     uint256 maxDepositAmount;
 }
 
-interface ILendingPool is IERC20 {
+interface ILendingPool is IERC20, IClaimableAssets {
     /* ========== EXTERNAL VIEW FUNCTIONS ========== */
 
     function userOwedAmount() external view returns (uint256);
@@ -68,6 +69,7 @@ interface ILendingPool is IERC20 {
     function clearingConfiguration() external view returns (ClearingConfiguration memory clearingConfig);
     function verifyClearingConfig(ClearingConfiguration calldata clearingConfig) external view;
     function calculateMaximumLossAmount() external view returns (uint256 maximumLossAmount);
+    function performanceFeeSnapshot(address tranche, uint256 epoch) external view returns (uint256 fee, bool isSet);
 
     /* ========== EXTERNAL MUTATIVE FUNCTIONS ========== */
 
@@ -141,6 +143,17 @@ interface ILendingPool is IERC20 {
     );
     event FeesOwedIncreased(uint256 indexed epoch, uint256 feesIncreasedAmount);
     event FeesOwedDecreased(uint256 indexed epoch, uint256 feesDecreasedAmount);
+    event TrancheInterestAccrued(
+        address indexed tranche, uint256 indexed epoch, uint256 grossInterest, uint256 feeRate, uint256 feeAmount
+    );
+    event TrancheFixedInterestDiffAccrued(
+        address indexed tranche,
+        uint256 indexed epoch,
+        address indexed user,
+        int256 grossInterestDiff,
+        uint256 feeRate,
+        int256 feeAmountDiff
+    );
     event PaidFees(uint256 feesPaid);
     event PaidFeesFromAvailableFunds(uint256 feesPaid);
     event UpdatedDesiredDrawAmount(uint256 desiredDrawAmount);
@@ -164,4 +177,5 @@ interface ILendingPool is IERC20 {
     error FeesOwedAmountIsGreaterThanZero(uint256 feesOwedAmount);
     error PoolConfigurationIsIncorrect(string reason);
     error LossIdNotValid(uint256 lossId);
+    error WithdrawalExceedsAvailableFunds(uint256 assetAmount, uint256 availableAmount);
 }

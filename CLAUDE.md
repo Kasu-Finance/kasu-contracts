@@ -153,7 +153,8 @@ forge-std/=lib/forge-std/src/
 - `Roles.sol` - Role definitions (ROLE_KASU_ADMIN, ROLE_POOL_ADMIN, ROLE_POOL_MANAGER, etc.)
 
 ### Token (`src/token/`)
-- `KSU.sol` - ERC20 Kasu token with permit and burn
+- `KSU.sol` - the old upgradeable Kasu token (Base only; replaced by KASU in the November 2026 upgrade)
+- `KASU.sol` - ERC20 Kasu token: fixed supply, permit, not upgradeable
 
 ### Lite Variants
 Files ending in `Lite.sol` are simplified versions for deployment without token-related functionality.
@@ -324,6 +325,32 @@ npx ts-node scripts/reporting/generateTaxPdf.ts scripts/reporting/output/tax-inv
   — V2 multichain covers every Etherscan chain; Blockscout chains go through `customChains`.
 
 ---
+
+## November 2026 upgrade (deployed 2026-12-03 on XDC AUDD and XDC USDC, 2026-12-07 on Base)
+
+One Safe batch per deployment (`scripts/rollout/`, design notes in `docs/batch-2026-11/`): audit fixes,
+active-tranche accounting (`UserManager.migrateActiveTranches` ran inside the upgrade), per-tranche performance
+fees, held assets and `claimAssets`, and on Base the switch of locking to the new **KASU** token.
+
+- **KASU** (`src/token/KASU.sol`, not upgradeable, fixed supply of 1,000,000,000): Base
+  `0xCa506b64bD6bba01BA5f166B6d8DB99b8415ca50` (CreateX CREATE3, `scripts/_utils/kasuCreate3.ts`), whole supply
+  minted to the Kasu multisig. `KSULocking` and `KSULockBonus` use it (`ksuToken()`); the old KSU proxy
+  `0x5D9b…ADBA` is no longer used by any contract. No lock existed at the switch.
+- **KSU price** on Base is `KsuPriceManual` (price 2.0, set only by the Kasu multisig).
+- **Reward caps** (`setEpochRewardCaps`) are 0 on Base: no loyalty reward is credited until the Kasu multisig
+  sets them.
+- **Performance fees**: no per-tranche fee is set anywhere; do not set or clear one until the subgraph, SDK and
+  apps read the per-tranche fee (`docs/batch-2026-11/S-fees.md`).
+- **`repayOwedFunds`** pulls from the caller: `repaymentAddress` must equal `msg.sender`.
+- **Explorer**: every new implementation is verified. `validateDeployment.ts` auto-verify cannot pass constructor
+  arguments; verify those with `hardhat verify` and the arguments from `constructorArgs()` in
+  `scripts/rollout/upgradeBatchLib.ts`.
+- **Rollout notes for next time**: the upgrade guard refuses the clearing window (Tue 06:00 UTC → Thu 06:00 UTC),
+  and the Base builder needs the system paused, so pause and batch go in one sitting outside that window. The
+  Safe app may route a batch through either official `MultiSendCallOnly` (`0x40A2…130D` or `0xA1da…102B` on
+  Base), which changes the safeTxHash but not the payload: compare the payload hash. The XDC batch builders scan
+  logs for hours and the primary XDC RPC rate-limits them; forks for rehearsal load fast from `rpc.ankr.com/xdc`.
+- XDC AUDD keeps one known state-check failure: the dormant `Swapper` points at an old controller.
 
 ## Unified Full/Lite codebase — reference
 
@@ -529,10 +556,7 @@ deployed are collected on the long-lived **`release-candidate`** branch, and shi
 the next impl upgrade cycle. After deployment, `release-candidate` merges into `master`.
 So `validateDeployment.ts` should be run against `master`, not `release-candidate`.
 
-Queued for the next cycle:
-- **Clearing dust-spill guard** (`AcceptedRequestsExecution`, PendingPool impl, all chains).
-  Once a request is fully accepted, deposit execution no longer touches its burned dNFT a
-  second time with a zero amount. Regression test: `ClearingDustSpillRevertTest`.
+Nothing is queued: `release-candidate` and `master` are equal since the 2026-11 upgrade.
 
 ### Deployment & Upgrade Workflow
 

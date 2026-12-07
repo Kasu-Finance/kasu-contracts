@@ -1,0 +1,33 @@
+{
+  "storage": [
+    {
+      "astId": 3845,
+      "contract": "src/token/KasuPoolExternalTVL.sol:KasuPoolExternalTVL",
+      "label": "__gap",
+      "offset": 0,
+      "slot": "0",
+      "type": "t_array(t_uint256)50_storage"
+    },
+    {
+      "astId": 4448,
+      "contract": "src/token/KasuPoolExternalTVL.sol:KasuPoolExternalTVL",
+      "label": "__gap",
+      "offset": 0,
+      "slot": "50",
+      "type": "t_array(t_uint256)50_storage"
+    }
+  ],
+  "types": {
+    "t_array(t_uint256)50_storage": {
+      "encoding": "inplace",
+      "label": "uint256[50]",
+      "numberOfBytes": "1600",
+      "base": "t_uint256"
+    },
+    "t_uint256": {
+      "encoding": "inplace",
+      "label": "uint256",
+      "numberOfBytes": "32"
+    }
+  }
+}

@@ -568,7 +568,7 @@ contract ClearingTest is LendingPoolTestUtils {
         assertApproxEqAbs(
             junior.convertToAssets(junior.balanceOf(user17)),
             4666_666_666 * trancheInterestRatesMultiplier[0] / INTEREST_RATE_FULL_PERCENT,
-            1
+            2 // F3: exact group totals place a request within a couple of units of pro-rata per tranche
         );
         assertApproxEqAbs(
             junior.convertToAssets(junior.balanceOf(user18)),
@@ -585,7 +585,7 @@ contract ClearingTest is LendingPoolTestUtils {
         assertApproxEqAbs(
             mezzo.convertToAssets(mezzo.balanceOf(user16)),
             4666_666_666 * trancheInterestRatesMultiplier[1] / INTEREST_RATE_FULL_PERCENT,
-            1
+            2 // F3: exact group totals place a request within a couple of units of pro-rata per tranche
         );
         // 3000 + 1000
         assertApproxEqAbs(

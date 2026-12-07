@@ -11,10 +11,7 @@ contract LockingWorkflowTest is LockingTestUtils {
         __baseTestUtils_setUp();
         __locking_setUp();
 
-        TransparentUpgradeableProxy ksuLockBonusProxy =
-            new TransparentUpgradeableProxy(address(new KSULockBonus()), address(proxyAdmin), "");
-        _KSULockBonus = KSULockBonus(address(ksuLockBonusProxy));
-        _KSULockBonus.initialize(address(_KSULocking), _ksu);
+        _KSULockBonus = _deployKSULockBonus();
         vm.startPrank(admin);
         _KSULocking.setKSULockBonus(address(_KSULockBonus));
         _KSULocking.setCanSetFeeRecipient(admin, true);
@@ -74,6 +71,7 @@ contract LockingWorkflowTest is LockingTestUtils {
         assertApproxEqAbs(_KSULocking.balanceOf(address(bob)), 110 ether, 0);
         assertApproxEqAbs(_KSULocking.totalSupply(), 115 ether, 0);
         // A reward of 500 USC is emitted to Lock Contract
+        _warmUpLocks();
         _emitFees(500 * 1e6);
         assertApproxEqAbs(mockUsdc.balanceOf(address(_KSULocking)), 500 * 1e6, 0);
         // 30d pass
@@ -101,6 +99,7 @@ contract LockingWorkflowTest is LockingTestUtils {
         assertApproxEqAbs(_ksu.balanceOf(address(_KSULocking)), 1250 ether, 0);
         assertApproxEqAbs(_KSULocking.totalSupply(), 872.5 ether, 0);
         // A reward of 200 USC is emitted to Lock Contract
+        _warmUpLocks();
         _emitFees(200 * 1e6);
         assertApproxEqAbs(mockUsdc.balanceOf(address(_KSULocking)), 200 * 1e6, 1); // 200.000001
         // David locks 500 KSU for 360d
@@ -117,6 +116,7 @@ contract LockingWorkflowTest is LockingTestUtils {
         assertApproxEqAbs(_ksu.balanceOf(address(_KSULocking)), 2450 ether, 0);
         assertApproxEqAbs(_KSULocking.totalSupply(), 1272.5 ether, 0);
         // A reward of 600 USC is emitted to Lock Contract
+        _warmUpLocks();
         _emitFees(600 * 1e6);
         assertApproxEqAbs(mockUsdc.balanceOf(address(_KSULocking)), 800 * 1e6, 1); // 800.000001
         // 180d pass
@@ -135,6 +135,7 @@ contract LockingWorkflowTest is LockingTestUtils {
         assertApproxEqAbs(_ksu.balanceOf(address(_KSULocking)), 2250 ether, 0);
         assertApproxEqAbs(_KSULocking.totalSupply(), 1222.5 ether, 0);
         // A reward of 400 USC is emitted to Lock Contract
+        _warmUpLocks();
         _emitFees(400 * 1e6);
         uint256 expectedEmit4Balance = 800 * 1e6 + 400 * 1e6 - bobRewardEmit2 - bobRewardEmit3;
         assertApproxEqAbs(mockUsdc.balanceOf(address(_KSULocking)), expectedEmit4Balance, 1);
@@ -183,15 +184,18 @@ contract LockingWorkflowTest is LockingTestUtils {
         assertApproxEqAbs(_ksu.balanceOf(address(_KSULocking)), 0 ether, 0);
         assertApproxEqAbs(_KSULocking.totalSupply(), 0 ether, 0);
         // Everyone claims
+        // F15: reward debt rounds up and accruals round down, so each balance change can cost a user one unit
+        // (1e-6 USDC) in the protocol's favour; the dust stays in the contract.
         _claimFees(alice);
-        assertApproxEqAbs(mockUsdc.balanceOf(address(alice)), 184051201, 1);
+        assertApproxEqAbs(mockUsdc.balanceOf(address(alice)), 184051197, 1);
         _claimFees(bob);
-        assertApproxEqAbs(mockUsdc.balanceOf(address(bob)), 574974075, 1);
+        assertApproxEqAbs(mockUsdc.balanceOf(address(bob)), 574974072, 1);
         _claimFees(carol);
         assertApproxEqAbs(mockUsdc.balanceOf(address(carol)), 781232496, 1);
         _claimFees(david);
         assertApproxEqAbs(mockUsdc.balanceOf(address(david)), 159742226, 1);
-        assertApproxEqAbs(mockUsdc.balanceOf(address(_KSULocking)), 0, 2);
+        // rounding dust only, never a shortfall
+        assertLe(mockUsdc.balanceOf(address(_KSULocking)), 10);
     }
 
     function _logBalanceOf(string memory msg_, IERC20 token, address user) internal {

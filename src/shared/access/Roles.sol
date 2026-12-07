@@ -23,3 +23,6 @@ bytes32 constant ROLE_POOL_MANAGER = keccak256("ROLE_POOL_MANAGER");
 bytes32 constant ROLE_POOL_FUNDS_MANAGER = keccak256("ROLE_POOL_FUNDS_MANAGER");
 /// @dev Pool Clearing Manager executes the lending pool clearing.
 bytes32 constant ROLE_POOL_CLEARING_MANAGER = keccak256("ROLE_POOL_CLEARING_MANAGER");
+
+/// @dev KSU Price Setter can update the manual KSU token price within the per-update bounds of KsuPriceManual.
+bytes32 constant ROLE_KSU_PRICE_SETTER = keccak256("ROLE_KSU_PRICE_SETTER");

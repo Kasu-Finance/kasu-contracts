@@ -190,7 +190,8 @@ abstract contract LendingPoolTestUtils is LockingTestUtils {
         lendingPoolFactory = LendingPoolFactory(address(lendingPoolFactoryProxy));
 
         // access control - init
-        KasuController(address(kasuController)).initialize(admin, address(lendingPoolFactory));
+        KasuController(address(kasuController))
+            .initialize(admin, address(lendingPoolFactory), address(lendingPoolManager));
 
         LendingPoolManager(address(lendingPoolManager))
             .initialize(lendingPoolFactory, kasuAllowList, userManager, clearingCoordinator);

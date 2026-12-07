@@ -81,6 +81,18 @@ contract UserManagerMockTest is BaseTestUtils {
         );
 
         vm.mockCall(address(ksuLocking), abi.encodeWithSelector(IERC20.balanceOf.selector), abi.encode(0));
+        // the loyalty level reads the rKSU held before the epoch's clearing window (REFIX-5)
+        vm.mockCall(address(ksuLocking), abi.encodeWithSelector(IKSULocking.rKSUBalanceAt.selector), abi.encode(0));
+        vm.mockCall(
+            address(systemVariables),
+            abi.encodeWithSelector(ISystemVariables.nextEpochStartTimestamp.selector),
+            abi.encode(1 weeks)
+        );
+        vm.mockCall(
+            address(systemVariables),
+            abi.encodeWithSelector(ISystemVariables.clearingPeriodLength.selector),
+            abi.encode(1 days)
+        );
     }
 
     function test_userRequestedDeposit() public {
@@ -130,6 +142,22 @@ contract UserManagerMockTest is BaseTestUtils {
         // ratio = 1%
 
         assertEq(currentEpoch, 0);
+        assertEq(loyaltyLevel, 1);
+    }
+
+    /// REFIX-5: the level reads the rKSU held just before the epoch's clearing window opened, not the live balance.
+    function test_userLoyaltyLevel_readsRKSUBeforeClearingWindow() public {
+        _mockUserLendingPoolBalance(alice, lendingPool1, 850 * 1e6, 150 * 1e6);
+        _userRequestedDeposit(alice, lendingPool1);
+        // rKSU locked during the window: live balance 5 rKSU, none when the window opened
+        vm.mockCall(address(ksuLocking), abi.encodeWithSelector(IERC20.balanceOf.selector, alice), abi.encode(5 * 1e18));
+        vm.expectCall(address(ksuLocking), abi.encodeCall(IKSULocking.rKSUBalanceAt, (alice, 1 weeks - 1 days - 1)));
+        (, uint256 loyaltyLevel) = userManager.userLoyaltyLevel(alice);
+        assertEq(loyaltyLevel, 0, "rKSU locked during the window does not count");
+
+        // held when the window opened: counts
+        _mockRKSU(alice, 5 * 1e18);
+        (, loyaltyLevel) = userManager.userLoyaltyLevel(alice);
         assertEq(loyaltyLevel, 1);
     }
 
@@ -216,7 +244,7 @@ contract UserManagerMockTest is BaseTestUtils {
             address(userLoyaltyRewards),
             abi.encodeCall(
                 IUserLoyaltyRewards.emitUserLoyaltyReward,
-                (alice, currentEpoch, expectedLoyaltyLevel, aliceAvailableBalance1 + aliceAvailableBalance2)
+                (alice, currentEpoch, expectedLoyaltyLevel, aliceAvailableBalance1 + aliceAvailableBalance2, 2e18)
             )
         );
         userManager.batchCalculateUserLoyaltyLevels(1);
@@ -388,6 +416,11 @@ contract UserManagerMockTest is BaseTestUtils {
         vm.mockCall(
             address(ksuLocking), abi.encodeWithSelector(IERC20.balanceOf.selector, user), abi.encode(rKSUBalance)
         );
+        vm.mockCall(
+            address(ksuLocking),
+            abi.encodeWithSelector(IKSULocking.rKSUBalanceAt.selector, user, 1 weeks - 1 days - 1),
+            abi.encode(rKSUBalance)
+        );
     }
 
     function _mockKSUPrice(uint256 ksuPrice) internal {
@@ -420,5 +453,124 @@ contract UserManagerMockTest is BaseTestUtils {
 
         vm.expectCall(address(systemVariables), abi.encodeCall(ISystemVariables.updateKsuEpochTokenPrice, ()));
         userManager.batchCalculateUserLoyaltyLevels(1);
+    }
+
+    /* ========== batch 2026-11, stage LOYALTY (F12, F13) ========== */
+
+    function _arrangeLevel2Alice() internal returns (uint256 activeAmount) {
+        activeAmount = 1000 * 1e6;
+        _mockUserLendingPoolBalance(alice, lendingPool1, activeAmount, 0);
+        _mockRKSU(alice, 15 * 1e18); // 30 USDC of rKSU at 2.0 = 3% -> level 2
+        _userRequestedDeposit(alice, lendingPool1);
+        vm.mockCall(
+            address(systemVariables), abi.encodeWithSelector(ISystemVariables.isClearingTime.selector), abi.encode(true)
+        );
+    }
+
+    function _mockSnapshotAndLive(uint256 snapshot, uint256 live) internal {
+        vm.mockCall(
+            address(systemVariables),
+            abi.encodeWithSelector(ISystemVariables.ksuEpochTokenPrice.selector),
+            abi.encode(snapshot)
+        );
+        vm.mockCall(
+            address(systemVariables),
+            abi.encodeWithSelector(ISystemVariables.ksuEpochTokenPriceFresh.selector),
+            abi.encode(live)
+        );
+    }
+
+    /// F12: the batch prices levels and rewards with the epoch snapshot (after writing it), never the fresh/live
+    /// fallback, and hands the same price to the rewards contract.
+    function test_F12_batch_usesEpochSnapshotForLevelAndReward() public {
+        uint256 activeAmount = _arrangeLevel2Alice();
+        // live price 1000x lower would give level 0; the snapshot gives level 2
+        _mockSnapshotAndLive(2e18, 2e15);
+
+        vm.expectCall(
+            address(userLoyaltyRewards),
+            abi.encodeCall(IUserLoyaltyRewards.emitUserLoyaltyReward, (alice, 0, 2, activeAmount, 2e18))
+        );
+        userManager.batchCalculateUserLoyaltyLevels(1);
+
+        assertEq(userManager.calculatedUserEpochLoyaltyLevel(alice, 0), 2);
+    }
+
+    /// F13: no stored snapshot value reverts the batch; an unusable one gives level 0 (even to a user that would be
+    /// at the top level) and is passed on so the rewards contract credits nothing.
+    function test_F13_batch_unusableSnapshotGivesLevelZeroAndNeverReverts() public {
+        uint256 activeAmount = _arrangeLevel2Alice();
+        _mockRKSU(alice, type(uint256).max); // the former checked multiplication overflowed here
+        _mockRKSU(bob, 1e18);
+        _mockUserLendingPoolBalance(bob, lendingPool1, 0, 0); // rKSU and no deposit: formerly the top level
+        _userRequestedDeposit(bob, lendingPool1);
+
+        uint256[5] memory prices = [uint256(0), 1, KSU_PRICE_MIN - 1, KSU_PRICE_MAX + 1, type(uint256).max];
+        for (uint256 i; i < prices.length; ++i) {
+            uint256 epoch = i + 1;
+            vm.mockCall(
+                address(systemVariables),
+                abi.encodeWithSelector(ISystemVariables.currentEpochNumber.selector),
+                abi.encode(epoch)
+            );
+            _mockUserLendingPoolBalanceWithEpoch(alice, lendingPool1, activeAmount, 0, epoch);
+            _mockSnapshotAndLive(prices[i], 2e18);
+
+            vm.expectCall(
+                address(userLoyaltyRewards),
+                abi.encodeCall(IUserLoyaltyRewards.emitUserLoyaltyReward, (alice, epoch, 0, activeAmount, prices[i]))
+            );
+            userManager.batchCalculateUserLoyaltyLevels(10);
+
+            assertTrue(userManager.areUserEpochLoyaltyLevelProcessed(epoch));
+            assertEq(userManager.calculatedUserEpochLoyaltyLevel(alice, epoch), 0);
+            assertEq(userManager.calculatedUserEpochLoyaltyLevel(bob, epoch), 0);
+        }
+    }
+
+    /// F13: at the highest usable price, the largest rKSU balance still does not overflow and keeps its level.
+    function test_F13_batch_maxPriceAndMaxRKSUDoesNotRevert() public {
+        _arrangeLevel2Alice();
+        _mockRKSU(alice, type(uint256).max);
+        _mockSnapshotAndLive(KSU_PRICE_MAX, KSU_PRICE_MAX);
+
+        userManager.batchCalculateUserLoyaltyLevels(1);
+
+        assertEq(userManager.calculatedUserEpochLoyaltyLevel(alice, 0), 2);
+    }
+
+    /// Property: for any snapshot price, rKSU balance and deposit, the batch completes; the level is 0 whenever the
+    /// price is outside the usable range.
+    function testFuzz_F13_batch_neverRevertsOnPrice(uint256 price, uint256 rKSU, uint128 active, uint128 pending)
+        public
+    {
+        _mockUserLendingPoolBalance(alice, lendingPool1, active, pending);
+        _mockRKSU(alice, rKSU);
+        _userRequestedDeposit(alice, lendingPool1);
+        vm.mockCall(
+            address(systemVariables), abi.encodeWithSelector(ISystemVariables.isClearingTime.selector), abi.encode(true)
+        );
+        _mockSnapshotAndLive(price, price);
+
+        userManager.batchCalculateUserLoyaltyLevels(1);
+
+        assertTrue(userManager.areUserEpochLoyaltyLevelProcessed(0));
+        if (price < KSU_PRICE_MIN || price > KSU_PRICE_MAX) {
+            assertEq(userManager.calculatedUserEpochLoyaltyLevel(alice, 0), 0);
+        }
+        (, uint8 viewLevel) = userManager.userLoyaltyLevel(alice);
+        assertEq(viewLevel, userManager.calculatedUserEpochLoyaltyLevel(alice, 0));
+    }
+
+    /// The view previews with the fresh price (the price the snapshot would take now), unusable included.
+    function test_userLoyaltyLevel_viewUsesFreshPriceAndHandlesUnusable() public {
+        _arrangeLevel2Alice();
+        _mockSnapshotAndLive(2e18, 2e18);
+        (, uint8 level) = userManager.userLoyaltyLevel(alice);
+        assertEq(level, 2);
+
+        _mockSnapshotAndLive(2e18, type(uint256).max);
+        (, level) = userManager.userLoyaltyLevel(alice);
+        assertEq(level, 0);
     }
 }

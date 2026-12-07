@@ -1,0 +1,25 @@
+{
+  "KSULocking": {
+    "labels": { "userTotalDeposits": "_userTotalDeposits" },
+    "sources": ["src/locking/KSULocking.sol"]
+  },
+  "UserManager": {
+    "labels": { "_userActiveTrancheCount": "__deprecatedUserActiveTrancheCount" },
+    "sources": ["src/core/UserManager.sol"]
+  },
+  "UserManagerLite": {
+    "labels": { "_userActiveTrancheCount": "__deprecatedUserActiveTrancheCount" },
+    "sources": ["src/core/UserManager.sol"]
+  },
+  "SystemVariables": {
+    "labels": { "performanceFee": "_performanceFee" },
+    "sources": ["src/core/SystemVariables.sol"]
+  },
+  "UserLoyaltyRewards": {
+    "labels": {
+      "totalUnclaimedRewards": "__deprecatedTotalUnclaimedRewards",
+      "userRewards": "__deprecatedUserRewards"
+    },
+    "sources": ["src/core/UserLoyaltyRewards.sol"]
+  }
+}

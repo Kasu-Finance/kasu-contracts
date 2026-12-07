@@ -30,10 +30,24 @@ error ReentrantCall();
  */
 error NoReentrantRole();
 
+/**
+ * @notice Used when the lending pool registry is set a second time.
+ * @param lendingPoolRegistry Registry already set.
+ */
+error LendingPoolRegistryAlreadySet(address lendingPoolRegistry);
+
+/**
+ * @notice Used when a lending pool registry candidate is not this deployment's lending pool manager.
+ * @param lendingPoolRegistry Rejected candidate.
+ */
+error InvalidLendingPoolRegistry(address lendingPoolRegistry);
+
 interface IKasuController is IAccessControl {
     /* ========== EXTERNAL VIEW FUNCTIONS ========== */
 
     function hasLendingPoolRole(address lendingPool, bytes32 role, address account) external view returns (bool hasRole);
+
+    function lendingPoolRegistry() external view returns (address);
 
     function requireNotPaused() external view;
 
@@ -43,10 +57,18 @@ interface IKasuController is IAccessControl {
     function revokeLendingPoolRole(address lendingPool, bytes32 role, address account) external;
     function renounceLendingPoolRole(address lendingPool, bytes32 role) external;
 
+    function initializeLendingPoolRegistry(address lendingPoolRegistry) external;
+
     function pause() external;
     function unpause() external;
 
     /* ========== EVENTS ========== */
+
+    /**
+     * @notice The lending pool registry was set
+     * @param lendingPoolRegistry Address of the lending pool registry (the lending pool manager)
+     */
+    event LendingPoolRegistrySet(address indexed lendingPoolRegistry);
 
     /**
      * @notice Lending pool specific role was granted

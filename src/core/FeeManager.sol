@@ -75,8 +75,12 @@ contract FeeManager is IFeeManager, AssetFunctionsBase, KasuAccessControllable {
 
         uint256 ecosystemFeeAmount = ecosystemFeeRate * amount / FULL_PERCENT;
 
-        // If no eligible rKSU holders, redirect ecosystem fees to protocol fees
-        if (_ksuLocking.eligibleRKSUForFees() > 0) {
+        // The ecosystem fee goes to KSULocking only if it is distributed now, to fee shares active at this emission
+        // (REFIX-4: warming and dust shares do not count; KSULocking applies the same rule). Otherwise it is a
+        // protocol fee, as before the batch when no rKSU holder was eligible. A zero ecosystem fee (fee sharing off, or
+        // an amount that rounds to zero) is never sent: emission then does not depend on KSULocking's emitter flag.
+        _ksuLocking.activateMaturedFeeShares();
+        if (ecosystemFeeAmount != 0 && _ksuLocking.canDistributeFees()) {
             _approveAsset(address(_ksuLocking), ecosystemFeeAmount);
             _ksuLocking.emitFees(ecosystemFeeAmount);
         } else {

@@ -149,10 +149,11 @@ contract PerformanceFeeTest is LendingPoolTestUtils {
             true
         );
 
-        // 5% of yield is distributed to users as collected fees
-        assertApproxEqAbs(_KSULocking.rewards(alice), totalRewards2 / 3, 1);
-        assertApproxEqAbs(_KSULocking.rewards(bob), totalRewards2 / 3, 1);
-        assertApproxEqAbs(_KSULocking.rewards(carol), totalRewards2 / 3, 1);
+        // 5% of yield is distributed to users as collected fees.
+        // Bob's lock is 6 days old (< FEE_WARMUP_PERIOD), so it does not share this emission (F16).
+        assertApproxEqAbs(_KSULocking.rewards(alice), totalRewards2 / 2, 1);
+        assertApproxEqAbs(_KSULocking.rewards(bob), 0, 0);
+        assertApproxEqAbs(_KSULocking.rewards(carol), totalRewards2 / 2, 1);
         assertApproxEqAbs(_KSULocking.rewards(david), 0, 0);
         assertApproxEqAbs(_KSULocking.rewards(user5), 0, 0);
 
@@ -170,11 +171,11 @@ contract PerformanceFeeTest is LendingPoolTestUtils {
             true
         );
 
-        assertApproxEqAbs(_KSULocking.rewards(alice), userRewardsBefore[0] + totalRewards1 / 4, 1);
-        assertApproxEqAbs(_KSULocking.rewards(bob), userRewardsBefore[1] + totalRewards1 / 4, 1);
-        assertApproxEqAbs(_KSULocking.rewards(carol), userRewardsBefore[2] + totalRewards1 / 4, 1);
+        assertApproxEqAbs(_KSULocking.rewards(alice), userRewardsBefore[0] + totalRewards1 / 3, 1);
+        assertApproxEqAbs(_KSULocking.rewards(bob), userRewardsBefore[1], 0);
+        assertApproxEqAbs(_KSULocking.rewards(carol), userRewardsBefore[2] + totalRewards1 / 3, 1);
         assertApproxEqAbs(_KSULocking.rewards(david), userRewardsBefore[3], 0);
-        assertApproxEqAbs(_KSULocking.rewards(user5), userRewardsBefore[4] + totalRewards1 / 4, 0);
+        assertApproxEqAbs(_KSULocking.rewards(user5), userRewardsBefore[4] + totalRewards1 / 3, 1);
 
         skip(1 days);
 
