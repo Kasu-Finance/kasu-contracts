@@ -549,14 +549,14 @@ deploy_3.ts executed on both `xdc` and `xdc-usdc`. All ProxyAdmin + Beacon owner
 
 When the Apxium pool admin multisig set up the XDC AUDD pools, **3 transactions for granting `ROLE_POOL_MANAGER` / `ROLE_POOL_FUNDS_MANAGER` called a wrong target address** (an EOA `0x7923837dc93d897e12696e0f4fd50b51fbacf693` instead of KasuController). The calls succeeded silently as no-ops. That address is the **Plume** KasuController — they reused the Plume template on XDC. The roles were subsequently granted to the pool admin Safe `0x880Aa2…` only; the pool manager Safe `0x21567e…` never received any pool role on AUDD (verified on-chain 2026-09-02, all 3 pools), unlike Base / xdc-usdc / Plume where it holds `ROLE_POOL_MANAGER` + `ROLE_POOL_FUNDS_MANAGER`. First symptom: the `repayOwedFunds` Safe batch proposed from `0x21567e…` (nonce 8, 2026-09-02) reverts with `AccessControlUnauthorizedAccount`. Fix batch (6 grants, executed by `0x880Aa2…`): `scripts/recovery/safe-batches/xdc-audd-grant-pool-manager-roles.json` (see the README there). **Warn Apxium before they configure any new pools to double-check their Safe Transaction Builder template targets that chain's KasuController.**
 
-### `release-candidate` — the next upgrade cycle
+### Branches and the next upgrade cycle
 
-`master` mirrors what is deployed on-chain. Contract changes that are ready but not yet
-deployed are collected on the long-lived **`release-candidate`** branch, and ship together in
-the next impl upgrade cycle. After deployment, `release-candidate` merges into `master`.
-So `validateDeployment.ts` should be run against `master`, not `release-candidate`.
+`master` mirrors what is deployed on-chain, so `validateDeployment.ts` is run against `master`.
 
-Nothing is queued: `release-candidate` and `master` are equal since the 2026-11 upgrade.
+There is no standing `release-candidate` branch any more: it was merged into `master` after the
+2026-11 upgrade and deleted on 2026-12-07. When the next upgrade cycle starts, create an upgrade
+branch from `master` (for example `upgrade/<yyyy-mm>`), collect the contract changes that are ready
+but not yet deployed on it, and merge it into `master` only after the upgrade has executed.
 
 ### Deployment & Upgrade Workflow
 

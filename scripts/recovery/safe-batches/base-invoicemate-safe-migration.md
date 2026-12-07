@@ -132,3 +132,12 @@ cast call 0xb0D7Eb2D5036fB85A231D0E243a5b723BA5D2868 "hasLendingPoolRole(address
 `forceImmediateWithdrawal` of accrued yield to `0x7b4a6f5f…`. Left to InvoiceMate to request
 later. Note the pool cannot currently fund it: the yield above 900k is ~15,023 after a 4-epoch
 catch-up, against ~2,699 of available liquidity — roughly 18% of the ask.
+
+## Executed — 2026-09-24 12:38 UTC
+
+Kasu Safe nonce 23, tx
+[`0x8fd4dae2082ab8ca9e061e277f091db12659ccedc6b2266bea18c313b8a3fd21`](https://basescan.org/tx/0x8fd4dae2082ab8ca9e061e277f091db12659ccedc6b2266bea18c313b8a3fd21),
+Base block 51732094, 924,556 gas, `ExecutionSuccess`. Events: 4× `ClearingExecuted`,
+`OwedFundsRepaid` (users 2,698.569823 / fees 2,239.346566), 1× `UpdatedDrawRecipient`,
+3 grants, 3 revokes, 0× `FundsDrawn`. Post-state re-read on-chain matches the Tenderly
+simulation to the unit.
