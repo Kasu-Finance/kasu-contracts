@@ -5,7 +5,7 @@
 · **Targets:** KasuController `0xb0D7Eb2D5036fB85A231D0E243a5b723BA5D2868` and
 LendingPoolManager `0xE1Be322323a412579b4A09fB08ff4bfcA12096B5`
 
-**Status (2026-10-12): NOT YET PROPOSED.** The Safe nonce was 24 when this was written.
+**Status: EXECUTED 2026-10-13 23:47 UTC** (Kasu Safe nonce 24; record at the end of this file).
 
 ## Why
 
@@ -89,3 +89,12 @@ npx hardhat --network base run scripts/smokeTests/validateDeploymentComplete.ts
 
 The first must end `ALL OK`. Then the admin deployment-health page (kad.kasu.finance) shows
 Base with no FAILs.
+
+## Executed — 2026-10-13 23:47 UTC
+
+Kasu Safe nonce 24, tx
+[`0x980c1744cf5b42f2176d01b62d4f28d8975c91cb4b35c9b1b45b1b8e4e74ceb1`](https://basescan.org/tx/0x980c1744cf5b42f2176d01b62d4f28d8975c91cb4b35c9b1b45b1b8e4e74ceb1),
+Base block 52572951, 715,151 gas, `ExecutionSuccess`. Events: 19 role grants, 18 role revokes,
+2× draw-recipient update (Invoice Financing, Taxation Funding).
+`./base-revoke-old-deployer-roles.check.sh post` re-run on 2026-12-07 at block 67434686: `ALL OK`.
+The old deployer holds no controller role and no pool role on Base.
