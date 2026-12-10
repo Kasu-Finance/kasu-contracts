@@ -17,12 +17,16 @@ import {
     ROLE_PROTOCOL_FEE_CLAIMER,
 } from './grantLendingPoolRole';
 import { getAccounts } from './getAccounts';
+import { enforceEpochGate } from '../_utils/epochGateLib';
 import { grantRole, ROLE_LENDING_POOL_CREATOR } from './grantRole';
 
 export async function createLendingPool(
     createPoolConfig: CreatePoolConfigStruct,
 ) {
     let tx: ContractTransactionResponse;
+
+    // Networks with a reference deployment (base-eurc): no pool before the epoch gate passes.
+    await enforceEpochGate(hre.ethers.provider, hre.network.name, 'createLendingPool');
 
     const addressFile = deploymentFileFactory(hre.network.name, 0);
     const deploymentAddresses = addressFile.getContractAddresses();

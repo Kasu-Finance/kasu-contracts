@@ -47,7 +47,7 @@ import { BatchInputs, DEPLOYMENTS, forkExpectations } from './upgradeBatchLib';
 async function main() {
     const network =
         process.argv[2] ??
-        fail('usage: rehearseUpgradeBatch.ts <base|xdc|xdc-usdc>');
+        fail('usage: rehearseUpgradeBatch.ts <base|base-eurc|xdc|xdc-usdc>');
     const deployment =
         DEPLOYMENTS[network] ?? fail(`no upgrade batch for ${network}`);
     const chain =
@@ -61,7 +61,8 @@ async function main() {
 
     const { anvil, provider } = await startFork(source, chain.chainId);
     try {
-        const rpcVar = network === 'base' ? 'BASE_RPC_URL' : 'XDC_RPC_URL';
+        // both Base stacks share BASE_RPC_URL, both XDC stacks XDC_RPC_URL (hardhat.config.ts)
+        const rpcVar = chain.chainId === 8453 ? 'BASE_RPC_URL' : 'XDC_RPC_URL';
         const env = {
             ...process.env,
             [rpcVar]: LOCAL,
@@ -159,6 +160,7 @@ async function main() {
         // --- 4. build
         const entry = {
             base: 'buildBaseBatch.ts',
+            'base-eurc': 'buildBaseEurcBatch.ts',
             xdc: 'buildXdcAuddBatch.ts',
             'xdc-usdc': 'buildXdcUsdcBatch.ts',
         }[network]!;

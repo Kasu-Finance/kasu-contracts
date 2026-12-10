@@ -35,10 +35,13 @@ import { getAccounts } from './_modules/getAccounts';
 import { getChainConfig, isLocalNetwork } from './_config/chains';
 import {
     assertBeforeSend,
+    assertClearOfEpochBoundary,
+    assertNoAddressOverrides,
     assertPlannedAddress,
     deploymentSteps,
     planAddresses,
     planToMap,
+    resolveInitialEpochStart,
     resolveKsuInitialPrice,
 } from './_utils/deploymentPlan';
 import { assertTestMocksAllowed } from './_utils/testMockPolicy';
@@ -62,6 +65,22 @@ async function main() {
     const networkName = hre.network.name;
     const blockNumber = await hre.ethers.provider.getBlockNumber();
 
+    // Get chain configuration
+    const chainConfig = getChainConfig(networkName);
+    const isLocal = isLocalNetwork(networkName);
+    // Locked production network (base-eurc): addresses come from chains.ts only, never env overrides.
+    if (chainConfig.expectedDeployer) assertNoAddressOverrides(networkName);
+    // Anchor-dependent run: not within 30 minutes before Thursday 06:00 UTC (checked again before SystemVariables).
+    const boundaryCheck = async (step: string) => {
+        if (isLocal || chainConfig.initialEpochStartTimestamp === undefined) return;
+        const b = await hre.ethers.provider.getBlock('latest');
+        assertClearOfEpochBoundary(chainConfig.initialEpochStartTimestamp, Number(b!.timestamp), step);
+    };
+    await boundaryCheck('deploy_1');
+
+    // get signers
+    const signers = await getAccounts(networkName);
+
     // Never build on a partial deployment: a book left by a failed run is refused, an empty one is replaced.
     const { filePath: bookPath } = getDeploymentFilePath(networkName);
     const existingBook = readAddressBook(bookPath);
@@ -78,13 +97,6 @@ async function main() {
 
     const isNewDeployment = !addressFile.didFileInitiallyExist;
     console.log(`Is new deployment: ${isNewDeployment}`);
-
-    // Get chain configuration
-    const chainConfig = getChainConfig(networkName);
-    const isLocal = isLocalNetwork(networkName);
-
-    // get signers
-    const signers = await getAccounts(networkName);
 
     // Get deployment mode from chain config (not env variable)
     const deploymentMode = chainConfig.deploymentMode;
@@ -255,11 +267,20 @@ async function main() {
         ? undefined
         : resolveKsuInitialPrice(process.env.KSU_INITIAL_PRICE, isLocal);
 
+    // Epoch anchor from the chain config (canonical Thursday 06:00 UTC). An anchor older than a week is not accepted by
+    // SystemVariables.initialize: start at its latest boundary (same start times) and align the number afterwards.
+    const latestBlock = await hre.ethers.provider.getBlock('latest');
+    const epochStart = resolveInitialEpochStart(chainConfig.initialEpochStartTimestamp, Number(latestBlock!.timestamp));
+    if (epochStart.needsAnchorMigration && isNewDeployment) {
+        console.log(
+            `epoch anchor: ${chainConfig.initialEpochStartTimestamp} is older than a week; SystemVariables starts at ` +
+                `its latest boundary ${epochStart.timestamp} (${new Date(epochStart.timestamp * 1000).toUTCString()}). ` +
+                `Run scripts/deploy/alignEpochAnchor.ts next, before anything else.`,
+        );
+    }
+
     const systemVariablesSetup: SystemVariablesSetupStruct = {
-        // Use chain config if set (aligned to Thursday 06:00 UTC), otherwise default to 4 days ago
-        initialEpochStartTimestamp:
-            chainConfig.initialEpochStartTimestamp ??
-            Math.round(Date.now() / 1000) - 3600 * 24 * 4,
+        initialEpochStartTimestamp: epochStart.timestamp,
         clearingPeriodLength: 3600 * 48,
         performanceFee: 10_00,
         loyaltyThresholds: isLiteDeployment ? [] : [1_00, 5_00],
@@ -307,6 +328,17 @@ async function main() {
             },
             [parseEther(ksuInitialPrice as string)],
         );
+    }
+
+    // Recompute the epoch start right before SystemVariables: refuse near a boundary, follow one that has passed.
+    await boundaryCheck('deploy_1 (SystemVariables step)');
+    {
+        const b = await hre.ethers.provider.getBlock('latest');
+        const fresh = resolveInitialEpochStart(chainConfig.initialEpochStartTimestamp, Number(b!.timestamp));
+        if (fresh.timestamp !== epochStart.timestamp) {
+            console.log(`epoch start moved to ${fresh.timestamp} (a boundary passed since the plan); using it`);
+            systemVariablesSetup.initialEpochStartTimestamp = fresh.timestamp;
+        }
     }
 
     console.log(
