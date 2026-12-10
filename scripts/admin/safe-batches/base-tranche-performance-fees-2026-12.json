@@ -1,0 +1,238 @@
+{
+  "version": "1.0",
+  "chainId": "8453",
+  "createdAt": 1796897596704,
+  "meta": {
+    "name": "Base: tranche performance fees (20 / 17 / 15)",
+    "description": "SystemVariables.setTranchePerformanceFee on Base: Junior 20%, Mezzanine 17%, Senior (Upper Mezzanine) 15% on Tax Pay, Whole Ledger and Professional Fee.\n\n  SystemVariables: 0x193Bb02A24F5562b58fEB86550e6f09Bb6c41f69\n  Taxation Funding (Tax Pay) \u2014 Junior: 0x018eE6de5F5BdC6FEb047Ffda25d69B41CFbBe9D -> 2000 (20%)\n  Taxation Funding (Tax Pay) \u2014 Mezzanine: 0xe2024d80C5dCc1E2F552F7685B9E957Da3d2817E -> 1700 (17%)\n  Taxation Funding (Tax Pay) \u2014 Senior (Upper Mezzanine): 0x70c5Bc8D18366Fb7C190514dd9BBaff937Fe2F38 -> 1500 (15%)\n  Professional Fee Funding \u2014 Junior: 0xD29745A57802303c994E5F6CC83E68224989Ae09 -> 2000 (20%)\n  Professional Fee Funding \u2014 Mezzanine: 0xD59275cEB52D97aF56c1883188ea8fB5F369e9d8 -> 1700 (17%)\n  Professional Fee Funding \u2014 Senior (Upper Mezzanine): 0x396E79FFbb9aFc503c045b4f88ca7F393557aa59 -> 1500 (15%)\n  Whole Ledger Funding \u2014 Junior: 0x413FD1DcdeF10971E087A47d94DA727A974EEF8F -> 2000 (20%)\n  Whole Ledger Funding \u2014 Mezzanine: 0x493024ec48671B8eeC3737946d7412E437CEE343 -> 1700 (17%)\n  Whole Ledger Funding \u2014 Senior (Upper Mezzanine): 0xDDF4DbD570024f22FFc235Ae582fC2fB6E4222b8 -> 1500 (15%)\n\nFees are in FULL_PERCENT (10000 = 100%). A fee set in epoch N is charged from epoch N + 1. Every other pool and tranche stays on the global 10%.\nUndo before the start epoch: clearTranchePerformanceFee(tranche) per tranche.",
+    "txBuilderVersion": "1.16.5",
+    "createdFromSafeAddress": "0xC3128d734563E0d034d3ea177129657408C09D35"
+  },
+  "transactions": [
+    {
+      "to": "0x193Bb02A24F5562b58fEB86550e6f09Bb6c41f69",
+      "value": "0",
+      "data": null,
+      "contractMethod": {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "tranche",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "fee",
+            "type": "uint256"
+          }
+        ],
+        "name": "setTranchePerformanceFee",
+        "payable": false
+      },
+      "contractInputsValues": {
+        "tranche": "0x018eE6de5F5BdC6FEb047Ffda25d69B41CFbBe9D",
+        "fee": "2000"
+      }
+    },
+    {
+      "to": "0x193Bb02A24F5562b58fEB86550e6f09Bb6c41f69",
+      "value": "0",
+      "data": null,
+      "contractMethod": {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "tranche",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "fee",
+            "type": "uint256"
+          }
+        ],
+        "name": "setTranchePerformanceFee",
+        "payable": false
+      },
+      "contractInputsValues": {
+        "tranche": "0xe2024d80C5dCc1E2F552F7685B9E957Da3d2817E",
+        "fee": "1700"
+      }
+    },
+    {
+      "to": "0x193Bb02A24F5562b58fEB86550e6f09Bb6c41f69",
+      "value": "0",
+      "data": null,
+      "contractMethod": {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "tranche",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "fee",
+            "type": "uint256"
+          }
+        ],
+        "name": "setTranchePerformanceFee",
+        "payable": false
+      },
+      "contractInputsValues": {
+        "tranche": "0x70c5Bc8D18366Fb7C190514dd9BBaff937Fe2F38",
+        "fee": "1500"
+      }
+    },
+    {
+      "to": "0x193Bb02A24F5562b58fEB86550e6f09Bb6c41f69",
+      "value": "0",
+      "data": null,
+      "contractMethod": {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "tranche",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "fee",
+            "type": "uint256"
+          }
+        ],
+        "name": "setTranchePerformanceFee",
+        "payable": false
+      },
+      "contractInputsValues": {
+        "tranche": "0xD29745A57802303c994E5F6CC83E68224989Ae09",
+        "fee": "2000"
+      }
+    },
+    {
+      "to": "0x193Bb02A24F5562b58fEB86550e6f09Bb6c41f69",
+      "value": "0",
+      "data": null,
+      "contractMethod": {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "tranche",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "fee",
+            "type": "uint256"
+          }
+        ],
+        "name": "setTranchePerformanceFee",
+        "payable": false
+      },
+      "contractInputsValues": {
+        "tranche": "0xD59275cEB52D97aF56c1883188ea8fB5F369e9d8",
+        "fee": "1700"
+      }
+    },
+    {
+      "to": "0x193Bb02A24F5562b58fEB86550e6f09Bb6c41f69",
+      "value": "0",
+      "data": null,
+      "contractMethod": {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "tranche",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "fee",
+            "type": "uint256"
+          }
+        ],
+        "name": "setTranchePerformanceFee",
+        "payable": false
+      },
+      "contractInputsValues": {
+        "tranche": "0x396E79FFbb9aFc503c045b4f88ca7F393557aa59",
+        "fee": "1500"
+      }
+    },
+    {
+      "to": "0x193Bb02A24F5562b58fEB86550e6f09Bb6c41f69",
+      "value": "0",
+      "data": null,
+      "contractMethod": {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "tranche",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "fee",
+            "type": "uint256"
+          }
+        ],
+        "name": "setTranchePerformanceFee",
+        "payable": false
+      },
+      "contractInputsValues": {
+        "tranche": "0x413FD1DcdeF10971E087A47d94DA727A974EEF8F",
+        "fee": "2000"
+      }
+    },
+    {
+      "to": "0x193Bb02A24F5562b58fEB86550e6f09Bb6c41f69",
+      "value": "0",
+      "data": null,
+      "contractMethod": {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "tranche",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "fee",
+            "type": "uint256"
+          }
+        ],
+        "name": "setTranchePerformanceFee",
+        "payable": false
+      },
+      "contractInputsValues": {
+        "tranche": "0x493024ec48671B8eeC3737946d7412E437CEE343",
+        "fee": "1700"
+      }
+    },
+    {
+      "to": "0x193Bb02A24F5562b58fEB86550e6f09Bb6c41f69",
+      "value": "0",
+      "data": null,
+      "contractMethod": {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "tranche",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "fee",
+            "type": "uint256"
+          }
+        ],
+        "name": "setTranchePerformanceFee",
+        "payable": false
+      },
+      "contractInputsValues": {
+        "tranche": "0xDDF4DbD570024f22FFc235Ae582fC2fB6E4222b8",
+        "fee": "1500"
+      }
+    }
+  ]
+}
