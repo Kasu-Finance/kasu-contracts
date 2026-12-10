@@ -50,3 +50,83 @@ To undo before the start epoch: `clearTranchePerformanceFee(tranche)` for each t
 | 8 | Professional Fee Funding | Mezzanine | `0x1B2a9546f276c80f84aD683Ab150B074ABC17EE4` | 1700 (17%) | `0x85f683490000000000000000000000001b2a9546f276c80f84ad683ab150b074abc17ee400000000000000000000000000000000000000000000000000000000000006a4` |
 | 9 | Professional Fee Funding | Senior (Upper Mezzanine) | `0x5C7C5AfEfBa74F2EF24BB65D10c52622850DA4Fa` | 1500 (15%) | `0x85f683490000000000000000000000005c7c5afefba74f2ef24bb65d10c52622850da4fa00000000000000000000000000000000000000000000000000000000000005dc` |
 
+
+## Rehearsal (fork, 2026-12-10)
+
+`test/fork/TranchePerformanceFeeBatchFork.t.sol` reads each JSON from disk and runs its nine transactions as listed
+from the impersonated Kasu multisig, then clears epoch 131 and epoch 132 on the live pools (as kasu-clearing does:
+the pool's clearing manager, 100% junior override, draw 0), and replays both clearings on a snapshot taken before the
+batch. Run:
+
+```bash
+FORK=1 FEE_BATCH_BASE_FORK_URL=<base rpc> forge test --mc BaseTranchePerformanceFeeBatchForkTest -vv
+FORK=1 FEE_BATCH_XDC_FORK_URL=https://rpc.ankr.com/xdc forge test --mc XdcAuddTranchePerformanceFeeBatchForkTest -vv
+```
+
+Forks: Base block 68554963 (public `mainnet.base.org`), XDC block 110216245 (`rpc.ankr.com/xdc`), 10 blocks behind
+the head. Result: 3/3 tests pass on each chain.
+
+What is asserted (all passed on both chains):
+
+1. Batch file: chain id and Safe, nine calls, every target is that chain's SystemVariables, calldata built from
+   `contractMethod` + `contractInputsValues` equals `setTranchePerformanceFee(tranche, fee)`, each tranche of the three
+   pools exactly once with 2000 / 1700 / 1500 by tranche index, every call succeeds and emits
+   `TranchePerformanceFeeScheduled(tranche, fee, true, 132)`; the same call from a non-admin reverts.
+2. Right after: every fee still 1000 for epoch 131, 2000 / 1700 / 1500 for 132 and later, the pending view reports the
+   change from 132; the untouched pool (Base Payment Finance, XDC Designated Purpose) resolves 1000 for 131 and 132.
+3. Epoch 131 with the batch: every snapshot and accrual event carries 1000; identical to the run without the batch
+   (events, fees, credits, lock results, pool and tranche state, every tranche user's shares).
+4. Epoch 132 with the batch: snapshot 2000 / 1700 / 1500 on all nine tranches; base gross = balance x rate, fee =
+   gross x fee, tranche balance moved by exactly gross - fee; every fixed-term lock's events equal a wei-exact replay
+   of `_applyFixedRateInterests` (ERC4626 rounding, offset 12), fee = |gross| x fee with the sign, and the lock's
+   result for the epoch = fixed gross x (1 - tranche fee) within 3 units of the token (observed 0 to 2); fees owed +
+   fees paid moved by exactly the sum of the accrual fees.
+5. Counterfactual: per tranche, credit without - credit with = fee with - fee without; fees owed, user owed, cash,
+   pool supply, tranche balances and supplies, lock shares and every tranche user's shares differ by exactly what the
+   fee difference explains; the untouched pool is identical with and without.
+
+Epoch 132, lenders' credit per tranche (base step; token units, with the batch / without):
+
+| Chain | Pool | Level | Balance | Gross | Fee new / 10% | Credit new / 10% |
+|---|---|---|---|---|---|---|
+| Base | Tax Pay | Junior | 412,081.97 | 1,573.43 | 314.69 / 157.34 | 1,258.74 / 1,416.08 |
+| Base | Tax Pay | Mezzanine | 217,065.32 | 618.31 | 105.11 / 61.83 | 513.20 / 556.48 |
+| Base | Tax Pay | Senior | 2,623,989.77 | 6,597.51 | 989.63 / 659.75 | 5,607.89 / 5,937.76 |
+| Base | Professional Fee | Junior | 87,830.56 | 250.19 | 50.04 / 25.02 | 200.15 / 225.17 |
+| Base | Professional Fee | Mezzanine | 562,458.46 | 1,414.19 | 240.41 / 141.42 | 1,173.78 / 1,272.77 |
+| Base | Professional Fee | Senior | 526,872.90 | 1,145.58 | 171.84 / 114.56 | 973.74 / 1,031.02 |
+| Base | Whole Ledger | Mezzanine | 598,410.37 | 1,504.59 | 255.78 / 150.46 | 1,248.81 / 1,354.13 |
+| XDC AUDD | Tax Pay | Junior | 100,343.64 | 383.14 | 76.63 / 38.31 | 306.51 / 344.82 |
+| XDC AUDD | Tax Pay | Mezzanine | 633,313.23 | 1,804.00 | 306.68 / 180.40 | 1,497.32 / 1,623.60 |
+| XDC AUDD | Tax Pay | Senior | 2,149,084.88 | 5,403.46 | 810.52 / 540.35 | 4,592.94 / 4,863.11 |
+| XDC AUDD | Whole Ledger | Junior | 211,649.80 | 740.84 | 148.17 / 74.08 | 592.67 / 666.75 |
+| XDC AUDD | Whole Ledger | Mezzanine | 1,672,376.04 | 4,204.87 | 714.83 / 420.49 | 3,490.04 / 3,784.38 |
+
+Base Whole Ledger Junior and Senior hold 0.000001 each (no interest); XDC Whole Ledger Senior and every XDC
+Professional Fee tranche are empty.
+
+Epoch 132, fixed-term locks (all are top-ups: fixed rate above the tranche rate; the lock's result is its whole yield
+for the epoch, base plus top-up, with the batch / without):
+
+| Chain | Pool | Lock | Level | Ends | Value | Top-up fee new / 10% | Lock result new / 10% |
+|---|---|---|---|---|---|---|---|
+| Base | Tax Pay | 6 | Senior | 135 | 429,533.93 | 21.53 / 14.36 | 1,040.00 / 1,101.18 |
+| Base | Tax Pay | 4 | Senior | 134 | 394,817.37 | 19.79 / 13.20 | 955.95 / 1,012.18 |
+| Base | Tax Pay | 9 | Senior | 144 | 384,213.75 | 9.67 / 6.45 | 875.93 / 927.46 |
+| Base | Tax Pay | 2 | Senior | 132 | 173,853.76 | 8.72 / 5.81 | 420.94 / 445.70 |
+| Base | Tax Pay | 10 | Senior | 156 | 53,525.21 | 2.68 / 1.79 | 129.60 / 137.22 |
+| Base | Tax Pay | 5 | Senior | 135 | 928.98 | 0.05 / 0.03 | 2.25 / 2.38 |
+| Base | Whole Ledger | 0 | Mezzanine | 142 | 330,151.38 | 4.72 / 2.78 | 712.03 / 772.08 |
+| Base | Whole Ledger | 1 | Mezzanine | 152 | 252,647.71 | 3.61 / 2.12 | 544.88 / 590.83 |
+| XDC AUDD | Tax Pay | 0 | Senior | 148 | 1,093,751.26 | 54.83 / 36.55 | 2,648.23 / 2,804.01 |
+| XDC AUDD | Tax Pay | 2 | Senior | 165 | 785,374.01 | 39.37 / 26.25 | 1,901.58 / 2,013.43 |
+| XDC AUDD | Tax Pay | 1 | Senior | 153 | 269,959.60 | 13.53 / 9.02 | 653.64 / 692.08 |
+| XDC AUDD | Whole Ledger | 0 | Mezzanine | 182 | 300,769.10 | 17.09 / 10.05 | 711.10 / 771.07 |
+
+Fees booked in epoch 132 (new / 10%): Base Tax Pay 1,471.87 / 920.55, Professional Fee 462.29 / 281.00, Whole Ledger
+264.11 / 155.36; XDC AUDD Tax Pay 1,301.56 / 830.88, Whole Ledger 880.08 / 504.62. No pool had free funds, so every
+fee stays owed (`feesOwedAmount`), none is paid out in the clearing.
+
+Live state worth knowing: Base Payment Finance is two clearings behind (next clearing epoch 129 on 2026-12-10; the
+rehearsal clears 129 and 130 late first). Base Tax Pay lock 0 ends in epoch 131 and lock 2 in epoch 132, both with a
+withdrawal requested: lock 2's last epoch is charged the new 15%.
