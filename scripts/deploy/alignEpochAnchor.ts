@@ -18,6 +18,7 @@
 import hre from 'hardhat';
 import { Contract, getAddress } from 'ethers';
 import { getAccounts } from '../_modules/getAccounts';
+import { assertClearOfEpochBoundary } from '../_utils/deploymentPlan';
 import { getDeploymentFilePath } from '../_utils/deploymentFileFactory';
 import { readAddressBook } from '../_utils/deploymentRecovery';
 
@@ -76,6 +77,10 @@ async function main() {
     }
     if (owner !== getAddress(deployerAddress))
         fail(`the signer ${deployerAddress} does not own the SystemVariables ProxyAdmin (${owner}); after deploy_3 this needs a Safe batch`);
+
+    // Not within 30 minutes before Thursday 06:00 UTC: the before/after epoch checks and the gate must not straddle it.
+    const now = Number((await hre.ethers.provider.getBlock('latest'))!.timestamp);
+    assertClearOfEpochBoundary(Number(CANONICAL_EPOCH_ANCHOR), now, 'alignEpochAnchor');
 
     const nextStartBefore: bigint = impl === productionImpl ? await sv.nextEpochStartTimestamp() : 0n;
 

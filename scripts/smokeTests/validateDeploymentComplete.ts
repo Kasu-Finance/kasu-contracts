@@ -436,8 +436,11 @@ async function validateKycSigner(addresses: Record<string, AddressEntry>): Promi
             passed: code !== '0x',
             message: `allow list signer ${signer} ${code !== '0x' ? 'is a contract' : 'has no code'}`,
         });
+        // The book must record the stack's KasuKycSigner, and the allow list must point at it.
         const recorded = addresses.KasuKycSigner?.address;
-        if (recorded) {
+        if (!recorded) {
+            results.push({ category: 'KYC Signer', passed: false, message: 'KasuKycSigner is not in the address book' });
+        } else {
             const same = recorded.toLowerCase() === signer.toLowerCase();
             results.push({
                 category: 'KYC Signer',
@@ -446,17 +449,20 @@ async function validateKycSigner(addresses: Record<string, AddressEntry>): Promi
                     ? `allow list signer is the book's KasuKycSigner`
                     : `allow list signer ${signer} is not the book's KasuKycSigner ${recorded}`,
             });
-            const controller = addresses.KasuController?.address;
-            if (controller && same) {
-                const bound = code.toLowerCase().includes(controller.slice(2).toLowerCase());
-                results.push({
-                    category: 'KYC Signer',
-                    passed: bound,
-                    message: bound
-                        ? `KasuKycSigner is bound to this deployment's KasuController ${controller}`
-                        : `KasuKycSigner is NOT bound to this deployment's KasuController ${controller}`,
-                });
-            }
+        }
+        // Always: the LIVE signer's code must embed THIS stack's controller (KasuKycSigner keeps it as an immutable).
+        const controller = addresses.KasuController?.address;
+        if (!controller) {
+            results.push({ category: 'KYC Signer', passed: false, message: 'KasuController is not in the address book' });
+        } else {
+            const bound = code.toLowerCase().includes(controller.slice(2).toLowerCase());
+            results.push({
+                category: 'KYC Signer',
+                passed: bound,
+                message: bound
+                    ? `live signer ${signer} is bound to this deployment's KasuController ${controller}`
+                    : `live signer ${signer} is NOT bound to this deployment's KasuController ${controller}`,
+            });
         }
     } catch (error) {
         results.push({ category: 'KYC Signer', passed: false, message: `could not read the KYC signer: ${error}` });
@@ -648,12 +654,15 @@ async function main() {
         console.log();
     }
 
-    // 5. Tenderly simulation: Test pool creation with LENDING_POOL_CREATOR role
+    // 5. Tenderly simulation: Test pool creation with LENDING_POOL_CREATOR role. A skip is listed in the summary:
+    // a skipped check must never read as a passed one.
     console.log('📋 Tenderly Simulation: Pool Creation...\n');
+    const skippedChecks: string[] = [];
 
     const lendingPoolManagerAddress = addresses.LendingPoolManager?.address;
     if (!chainConfig.tenderlySupported) {
         console.log(`  ⚠️  Tenderly simulation skipped - not supported on ${chainConfig.name}\n`);
+        skippedChecks.push(`Tenderly pool-creation simulation: not supported on ${chainConfig.name}`);
     } else if (lendingPoolManagerAddress && poolAdminMultisig) {
         const simulationResult = await simulateCreatePool(
             networkName,
@@ -667,6 +676,10 @@ async function main() {
             console.log(`      ${simulationResult.skipReason}`);
             console.log(`      💡 To enable, set TENDERLY_ACCESS_KEY, TENDERLY_ACCOUNT_ID, and TENDERLY_PROJECT_SLUG`);
             console.log(`      See scripts/tenderly/README.md for setup instructions.\n`);
+            skippedChecks.push(
+                `Tenderly pool-creation simulation: ${simulationResult.skipReason} ` +
+                    '(set TENDERLY_ACCESS_KEY, TENDERLY_ACCOUNT_ID, TENDERLY_PROJECT_SLUG)',
+            );
         } else if (simulationResult.success) {
             allResults.push({
                 category: 'Tenderly Simulation',
@@ -683,8 +696,10 @@ async function main() {
     } else {
         if (!lendingPoolManagerAddress) {
             console.log(`  ⚠️  LendingPoolManager address not found - skipping simulation\n`);
+            skippedChecks.push('Tenderly pool-creation simulation: no LendingPoolManager in the book');
         } else if (!poolAdminMultisig) {
             console.log(`  ⚠️  Pool admin multisig not configured - skipping simulation\n`);
+            skippedChecks.push('Tenderly pool-creation simulation: no pool admin multisig configured');
         }
     }
 
@@ -739,13 +754,21 @@ async function main() {
     console.log(`Total checks: ${totalChecks}`);
     console.log(`✅ Passed: ${totalPassed}`);
     console.log(`❌ Failed: ${totalFailed}`);
+    if (skippedChecks.length > 0) {
+        console.log(`⚠️  SKIPPED, NOT CHECKED: ${skippedChecks.length}`);
+        for (const sk of skippedChecks) console.log(`   ⚠️  ${sk}`);
+    }
     console.log('========================================\n');
 
     if (totalFailed > 0) {
         console.error('❌ Smoke test FAILED - Please review failed checks above');
         process.exitCode = 1;
     } else {
-        console.log('✅ All smoke tests PASSED');
+        console.log(
+            skippedChecks.length > 0
+                ? `✅ All smoke tests PASSED (⚠️  ${skippedChecks.length} check(s) SKIPPED, listed above)`
+                : '✅ All smoke tests PASSED',
+        );
     }
 }
 

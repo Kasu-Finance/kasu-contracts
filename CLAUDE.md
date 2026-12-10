@@ -67,9 +67,18 @@ npx hardhat --network <network> run scripts/deploy_3.ts
    (the deployer still holds ROLE_KASU_ADMIN) — the allow list leaves the placeholder for the stack's own `KasuKycSigner`.
 5. `deploy_2.ts`, epoch gate again, `deploy_3.ts`, smoke test, `validateDeployment.ts`.
 
+Signer keys come only from the network's own `scripts/_env/.<network>.env` (`scripts/_utils/networkEnv.ts`), never
+from the shell or another network's file. A network with `expectedDeployer` in `chains.ts` (base-eurc) prints
+deployer/admin and refuses to send unless both equal it; `scripts/admin/compareSignerResolution.ts` prints which
+addresses each network resolved before and after that change. `epochReferenceNetwork` makes deploy_3 and pool creation
+run the epoch gate in-process. deploy_1 and alignEpochAnchor refuse within 30 minutes before Thursday 06:00 UTC.
+
 `ADMIN_KEY` must equal `DEPLOYER_KEY`: deploy_1 makes three ProxyAdmins (`KsuPrice`, `ClearingCoordinator`,
 `AcceptedRequestsCalculation`) owned by the admin, and deploy_3 transfers only those owned by the deployer.
 Rehearse the whole order on a fork first: `scripts/deploy/rehearseBaseEurc.ts` (as the real deployer, no key).
+Base EURC pool set-up: `scripts/deploy/buildBaseEurcPoolBatch.ts` (batches A–C from a plan file, every `to` checked
+against the base-eurc book) and `scripts/smokeTests/checkEurcPoolSetup.ts` (read-back; fails on any missing role,
+fixed-term config or allowlist entry).
 
 Deployment mode (full/lite) and protocol fee receiver are now chain-specific in `scripts/_config/chains.ts`.
 Environment files are loaded from `scripts/_env/.{network}.env` (e.g., `.base.env`, `.plume.env`).

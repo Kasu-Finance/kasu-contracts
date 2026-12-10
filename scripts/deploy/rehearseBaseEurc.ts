@@ -4,7 +4,9 @@
  * FORK_DEPLOYER, refused off a local node):
  *
  *   deploy_1 → alignEpochAnchor → epochGate → deployKycSigner → setKycSignerDirect → deploy_2 → smoke (pre-handover)
- *   → epochGate → deploy_3 → epochGate → smoke → validateDeployment → EURC token/flow fork test
+ *   → epochGate → deploy_3 → epochGate → smoke → validateDeployment → pool batches A–C built by
+ *   buildBaseEurcPoolBatch.ts and executed from the impersonated Safes → checkEurcPoolSetup → smoke with the pool
+ *   → EURC token/flow fork test
  *
  * Usage:
  *   ROLLOUT_FORK_SOURCE_URL=https://mainnet.base.org \
@@ -19,7 +21,10 @@
 import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
+import { Contract } from 'ethers';
 import { CHAIN_CONFIGS } from '../_config/chains';
+import { EurcPoolPlan } from './eurcPoolBatchLib';
+import { LendingPoolFactory__factory } from '../../typechain-types';
 import { fail, LOCAL, ROOT, run, startFork, stopFork } from '../rollout/forkTools';
 
 const NETWORK = 'base-eurc';
@@ -50,7 +55,8 @@ async function main() {
         run('npx', ['hardhat', '--network', NETWORK, 'run', script], { ...env, ...extra }, label);
     try {
         const startNonce = await provider.getTransactionCount(deployer);
-        console.log(`fork block ${await provider.getBlockNumber()}, deployer ${deployer} nonce ${startNonce}`);
+        const forkBlock = await provider.getBlockNumber();
+        console.log(`fork block ${forkBlock}, deployer ${deployer} nonce ${startNonce}`);
 
         hh('scripts/deploy_1.ts', '1. deploy_1 (18 proxies and beacons, Lite)');
         hh('scripts/deploy/alignEpochAnchor.ts', '2. align the epoch anchor (number only)');
@@ -69,7 +75,47 @@ async function main() {
         console.log(`\naddress book: ${contracts.length} contracts (${contracts.join(', ')})`);
         console.log(`deployer nonce ${startNonce} -> ${await provider.getTransactionCount(deployer)}`);
 
-        console.log('\n=== 12. EURC token checks and lend / clearing / withdraw on the fork (forge)');
+        // Pool set-up batches A–C exactly as the Safes will sign them (a throwaway test pool on the fork).
+        const planPath = path.join(outDir, 'rehearsal-eurc-pool-plan.json');
+        const plan: EurcPoolPlan = {
+            pools: [
+                {
+                    poolName: 'Rehearsal EURC',
+                    poolSymbol: 'rEURC',
+                    targetExcessLiquidityPercentage: '0',
+                    minExcessLiquidityPercentage: '0',
+                    tranches: [
+                        { ratio: '1000', interestRate: '2500000000000000', minDepositAmount: '10000000', maxDepositAmount: '1000000000000' },
+                        { ratio: '2000', interestRate: '2000000000000000', minDepositAmount: '10000000', maxDepositAmount: '1000000000000' },
+                        { ratio: '7000', interestRate: '1500000000000000', minDepositAmount: '10000000', maxDepositAmount: '1000000000000' },
+                    ],
+                    drawRecipient: chain.poolManagerMultisig,
+                    desiredDrawAmount: '0',
+                },
+            ],
+        };
+        fs.writeFileSync(planPath, JSON.stringify(plan, null, 2));
+        const batchFile = (x: string) => path.join(outDir, `base-eurc-batch-${x}.json`);
+        hh('scripts/deploy/buildBaseEurcPoolBatch.ts', '12a. build batch A (createPool, epoch gate first)', { EURC_POOL_PLAN: planPath, BATCH: 'A' });
+        hh('scripts/deploy/forkExecuteSafeBatch.ts', '12a. execute batch A from the pool admin Safe', { BATCH_FILE: batchFile('A') });
+        const poolCreatedTopic = LendingPoolFactory__factory.createInterface().getEvent('PoolCreated')!.topicHash;
+        const created = await provider.getLogs({ address: b.LendingPoolFactory.address, topics: [poolCreatedTopic], fromBlock: forkBlock + 1, toBlock: 'latest' }); // local blocks only: no upstream log query
+        if (created.length !== 1) fail(`expected one PoolCreated log, got ${created.length}`);
+        const poolAddress: string = '0x' + created[0].topics[1].slice(26);
+        const tranches: string[] = await new Contract(poolAddress, ['function lendingPoolTranches() view returns (address[])'], provider).lendingPoolTranches();
+        plan.pools[0].address = poolAddress;
+        plan.pools[0].fixedTerm = [
+            { tranche: tranches[tranches.length - 1], epochLockDuration: 52, epochInterestRate: '1500000000000000', whitelistedOnly: true, allowlist: [chain.poolManagerMultisig] },
+        ];
+        fs.writeFileSync(planPath, JSON.stringify(plan, null, 2));
+        hh('scripts/deploy/buildBaseEurcPoolBatch.ts', '12b. build batch B (pool roles on the EURC controller)', { EURC_POOL_PLAN: planPath, BATCH: 'B' });
+        hh('scripts/deploy/forkExecuteSafeBatch.ts', '12b. execute batch B from the pool admin Safe', { BATCH_FILE: batchFile('B') });
+        hh('scripts/deploy/buildBaseEurcPoolBatch.ts', '12c. build batch C (12-month fixed term + allowlist)', { EURC_POOL_PLAN: planPath, BATCH: 'C' });
+        hh('scripts/deploy/forkExecuteSafeBatch.ts', '12c. execute batch C from the pool manager Safe', { BATCH_FILE: batchFile('C') });
+        hh('scripts/smokeTests/checkEurcPoolSetup.ts', '12d. read-back of batches A–C', { EURC_POOL_PLAN: planPath, LENDING_POOL_ADDRESSES: poolAddress });
+        hh('scripts/smokeTests/validateDeploymentComplete.ts', '12e. smoke test with the pool', { LENDING_POOL_ADDRESSES: poolAddress });
+
+        console.log('\n=== 13. EURC token checks and lend / clearing / withdraw on the fork (forge)');
         const r = spawnSync(
             'forge',
             ['test', '--mc', 'BaseEurcTokenForkTest', '-vv'],
@@ -102,6 +148,13 @@ async function main() {
             console.log(`fork address book moved to ${path.relative(ROOT, kept)}`);
         }
         fs.writeFileSync(manifest, manifestBackup);
+        // Fork batch files must never be mistaken for real ones (a rehearsal pool can get the real pool's address).
+        for (const x of ['A', 'B', 'C']) {
+            const f = path.join(outDir, `base-eurc-batch-${x}.json`);
+            if (fs.existsSync(f)) fs.renameSync(f, path.join(outDir, `rehearsal-base-eurc-batch-${x}.json`));
+        }
+        const counts = path.join(outDir, 'base-eurc-batch-C.counts.json');
+        if (fs.existsSync(counts)) fs.rmSync(counts);
     }
 }
 

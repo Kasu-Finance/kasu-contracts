@@ -43,6 +43,17 @@ export interface ChainConfig {
      * epoch number 0) and scripts/deploy/alignEpochAnchor.ts restores the number before ownership moves to the Safe.
      */
     initialEpochStartTimestamp?: number;
+    /**
+     * The only EOA allowed to sign deployment transactions on this network, as deployer AND admin. When set, every
+     * script that gets signers through getAccounts prints deployer/admin and refuses to go on unless both equal it
+     * (scripts/_utils/deployerGuard.ts). Optional EXPECTED_DEPLOYER in the network's env file must agree.
+     */
+    expectedDeployer?: string;
+    /**
+     * Deployment whose epoch numbers and start times this one must match to the second (owner ruling 2026-12-10).
+     * When set, deploy_3 and pool creation run the epoch gate in-process and abort on any difference.
+     */
+    epochReferenceNetwork?: string;
 }
 
 /**
@@ -161,6 +172,9 @@ export const CHAIN_CONFIGS: Record<string, ChainConfig> = {
         // an anchor older than a week: deploy_1 starts at the latest epoch boundary of this anchor, then
         // scripts/deploy/alignEpochAnchor.ts moves the anchor back (number only) and epochGate.ts proves the match.
         initialEpochStartTimestamp: 1717653600, // Thu, 6 Jun 2024 06:00:00 UTC
+        // The owner's deployer (deployed the Base 2026-11 implementations and the Base KasuKycSigner).
+        expectedDeployer: '0x2e202f7A4D5F670D76921aA44B94940bAa87d8F9',
+        epochReferenceNetwork: 'base',
     },
 
     // XDC Network

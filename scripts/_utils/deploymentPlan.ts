@@ -248,6 +248,49 @@ export function resolveInitialEpochStart(
     return { timestamp: configured + epochs * EPOCH_DURATION_SECONDS, needsAnchorMigration: true };
 }
 
+/** No anchor-dependent step may start this close before an epoch boundary (Thursday 06:00 UTC). */
+export const EPOCH_BOUNDARY_MARGIN_SECONDS = 30 * 60;
+
+/** Seconds from chainNow to the next epoch boundary of the anchor's weekly grid (never 0: on a boundary = a week). */
+export function secondsToNextEpochBoundary(anchor: number, chainNow: number): number {
+    const into = (((chainNow - anchor) % EPOCH_DURATION_SECONDS) + EPOCH_DURATION_SECONDS) % EPOCH_DURATION_SECONDS;
+    return EPOCH_DURATION_SECONDS - into;
+}
+
+/**
+ * Refuses within `margin` seconds before an epoch boundary: the epoch start a script computed could be one week stale
+ * by the time its transaction lands, and the epoch gate would compare across a boundary.
+ */
+export function assertClearOfEpochBoundary(
+    anchor: number,
+    chainNow: number,
+    step: string,
+    margin: number = EPOCH_BOUNDARY_MARGIN_SECONDS,
+): void {
+    const left = secondsToNextEpochBoundary(anchor, chainNow);
+    if (left <= margin) {
+        const at = new Date((chainNow + left) * 1000).toISOString();
+        throw new Error(
+            `${step}: the next epoch boundary (${at}) is ${Math.floor(left / 60)} min away; refusing within ` +
+                `${margin / 60} min of it. Start again after the boundary.`,
+        );
+    }
+}
+
+/** Env variables that override a chain's addresses in getChainConfig. */
+export const ADDRESS_OVERRIDE_VARS = ['USDC_ADDRESS', 'NEXERA_ID_SIGNER', 'WRAPPED_NATIVE_ADDRESS'] as const;
+
+/** A locked production network takes its asset, signer and wrapped-native addresses from chains.ts only. */
+export function assertNoAddressOverrides(network: string, env: NodeJS.ProcessEnv = process.env): void {
+    const set = ADDRESS_OVERRIDE_VARS.filter((v) => (env[v] ?? '') !== '');
+    if (set.length > 0) {
+        throw new Error(
+            `${network}: ${set.join(', ')} set in the environment would override chains.ts. Unset ` +
+                `${set.length === 1 ? 'it' : 'them'} (shell and scripts/_env/ files) and run again.`,
+        );
+    }
+}
+
 /** Contract name behind an export name in a deployment mode (the Lite contracts replace five of them). */
 export function contractNameFor(exportName: string, mode: DeploymentMode): string {
     const lite: Record<string, string> = {

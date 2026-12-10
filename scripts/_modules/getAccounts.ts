@@ -1,28 +1,44 @@
 import * as hre from 'hardhat';
-import * as dotenv from 'dotenv';
 import { JsonRpcProvider, Signer, Wallet } from 'ethers';
+import { loadNetworkEnvNonSigner, networkSignerKeys, readNetworkEnv } from '../_utils/networkEnv';
+import { checkDeployerGuard } from '../_utils/deployerGuard';
+import { CHAIN_CONFIGS } from '../_config/chains';
 
+/**
+ * Signers for a network: keys come ONLY from scripts/_env/.<network>.env (scripts/_utils/networkEnv.ts), never from
+ * process.env or another network's file. On a network with `expectedDeployer` (base-eurc) the deployer guard prints
+ * deployer/admin and throws unless both are that address, before any caller can send a transaction.
+ */
 export async function getAccounts(networkName: string) {
-    const envPath = `${__dirname}/../_env/.${networkName}.env`;
-    dotenv.config({ path: envPath });
+    loadNetworkEnvNonSigner(networkName); // its other variables, as dotenv.config did (first wins)
+    const signers = await resolveSigners(networkName);
+    const expectedDeployer = CHAIN_CONFIGS[networkName]?.expectedDeployer;
+    if (expectedDeployer) {
+        const lines = checkDeployerGuard({
+            network: networkName,
+            expectedDeployer,
+            envExpectedDeployer: readNetworkEnv(networkName).EXPECTED_DEPLOYER,
+            deployer: signers[0] ? await signers[0].getAddress() : undefined,
+            admin: signers[1] ? await signers[1].getAddress() : undefined,
+        });
+        for (const l of lines) console.log(l);
+    }
+    return signers;
+}
 
+async function resolveSigners(networkName: string): Promise<Signer[]> {
     const forkDeployer = process.env.FORK_DEPLOYER;
     if (forkDeployer) {
         return forkDeployerSigners(forkDeployer);
     }
 
     const signers: Signer[] = await hre.ethers.getSigners();
+    const keys = networkSignerKeys(networkName);
 
-    // replace with env vars
-    const deployerKey = process.env.DEPLOYER_KEY ?? '';
-    const adminKey = process.env.ADMIN_KEY ?? '';
-    const aliceKey = process.env.ALICE_KEY ?? '';
-    const bobKey = process.env.BOB_KEY ?? '';
-
-    if (deployerKey) signers[0] = new Wallet(deployerKey, hre.ethers.provider);
-    if (adminKey) signers[1] = new Wallet(adminKey, hre.ethers.provider);
-    if (aliceKey) signers[2] = new Wallet(aliceKey, hre.ethers.provider);
-    if (bobKey) signers[3] = new Wallet(bobKey, hre.ethers.provider);
+    if (keys.DEPLOYER_KEY) signers[0] = new Wallet(keys.DEPLOYER_KEY, hre.ethers.provider);
+    if (keys.ADMIN_KEY) signers[1] = new Wallet(keys.ADMIN_KEY, hre.ethers.provider);
+    if (keys.ALICE_KEY) signers[2] = new Wallet(keys.ALICE_KEY, hre.ethers.provider);
+    if (keys.BOB_KEY) signers[3] = new Wallet(keys.BOB_KEY, hre.ethers.provider);
 
     return signers;
 }

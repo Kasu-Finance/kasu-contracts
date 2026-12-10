@@ -22,6 +22,7 @@ import { ContractTransactionResponse } from 'ethers';
 import { getDeploymentFilePath } from './_utils/deploymentFileFactory';
 import hre from 'hardhat';
 import { getAccounts } from './_modules/getAccounts';
+import { enforceEpochGate } from './_utils/epochGateLib';
 import { getChainConfig } from './_config/chains';
 import fs from 'fs';
 
@@ -98,6 +99,13 @@ async function main() {
         console.error('Cannot proceed without a multisig to transfer ownership to.');
         process.exit(1);
     }
+
+    // Networks with a reference deployment (base-eurc): the epoch gate runs here, before anything is sent.
+    await enforceEpochGate(hre.ethers.provider, networkName, 'deploy_3');
+
+    // Locked networks (expectedDeployer set, base-eurc): any skipped or failed transfer is an error, not a note.
+    const strict = Boolean(chainConfig.expectedDeployer);
+    const problems: string[] = [];
 
     let tx: ContractTransactionResponse;
 
@@ -193,9 +201,11 @@ async function main() {
             } else {
                 console.log(`  ${contractName}: Owned by unknown address (${currentOwner}) - skipping`);
                 proxyAdminSkipped++;
+                problems.push(`${contractName} ProxyAdmin owned by ${currentOwner}`);
             }
         } catch (error: any) {
             console.log(`  ${contractName}: Error - ${error.message}`);
+            problems.push(`${contractName}: ${error.message}`);
         }
     }
 
@@ -243,9 +253,11 @@ async function main() {
             } else {
                 console.log(`  ${contractName}: Owned by unknown address (${currentOwner}) - skipping`);
                 beaconSkipped++;
+                problems.push(`${contractName} Beacon owned by ${currentOwner}`);
             }
         } catch (error: any) {
             console.log(`  ${contractName}: Error - ${error.message}`);
+            problems.push(`${contractName}: ${error.message}`);
         }
     }
 
@@ -255,6 +267,15 @@ async function main() {
     // ==========================================
     // Summary
     // ==========================================
+    if (problems.length > 0) {
+        console.error('Not transferred:');
+        for (const p of problems) console.error(`  - ${p}`);
+        if (strict) {
+            console.error('❌ PHASE 3 NOT COMPLETE: fix the items above and run deploy_3 again.');
+            process.exit(1);
+        }
+    }
+
     console.log('========================================');
     console.log('PHASE 3 COMPLETE - DEPLOYMENT FINALIZED');
     console.log('========================================');
