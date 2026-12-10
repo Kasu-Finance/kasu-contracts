@@ -36,7 +36,12 @@ export interface ChainConfig {
     isTestnet: boolean;
     /** Whether Tenderly supports this chain for simulations */
     tenderlySupported: boolean;
-    /** Initial epoch start timestamp (Unix seconds). All chains should align to Thursday 06:00 UTC. If omitted, defaults to now - 4 days. */
+    /**
+     * Epoch anchor (Unix seconds, epoch 0 start). All chains align to the canonical Kasu anchor 1717653600 (Thursday
+     * 06:00 UTC). If omitted, deploy_1 uses now - 4 days. An anchor older than one week cannot be passed to
+     * SystemVariables.initialize: deploy_1 then starts at the latest epoch boundary of this anchor (same start times,
+     * epoch number 0) and scripts/deploy/alignEpochAnchor.ts restores the number before ownership moves to the Safe.
+     */
     initialEpochStartTimestamp?: number;
 }
 
@@ -128,6 +133,34 @@ export const CHAIN_CONFIGS: Record<string, ChainConfig> = {
         ],
         isTestnet: false,
         tenderlySupported: true,
+    },
+
+    // Base (EURC) — second deployment on Base with Circle EURC instead of USDC (the XDC AUDD / XDC USDC pattern):
+    // a Lite stack, same chain id, same Safes as Base USDC, its own contracts. Runbook: ops/plans/eurc-chain-runbook.md
+    // in the workspace repo.
+    'base-eurc': {
+        name: 'Base Mainnet (EURC)',
+        chainId: 8453,
+        deploymentMode: 'lite',
+        wrappedNativeAddress: '0x4200000000000000000000000000000000000006',
+        usdcAddress: '0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42', // EURC (Circle FiatTokenV2_2, 6 decimals)
+        // Placeholder for KasuAllowList.initialize, which needs a non-zero signer before the controller exists. Nobody
+        // can sign for 0x…dEaD, so no KYC signature verifies until setKycSignerDirect.ts points the allow list at this
+        // stack's own KasuKycSigner (deployed after deploy_1, before deploy_3). The smoke test refuses the placeholder.
+        nexeraIdSigner: '0x000000000000000000000000000000000000dEaD',
+        kasuMultisig: '0xC3128d734563E0d034d3ea177129657408C09D35', // same Kasu Safe as Base USDC
+        poolManagerMultisig: '0x39905d92Fc61643546D0940F97E5B5D0C0FB69F2', // same as Base USDC
+        poolAdminMultisig: '0x7adf999af5E0617257014C94888cf98c4584E5E9', // same as Base USDC
+        protocolFeeClaimer: '0xb925f1ecDAef927C88Ec69E5bdE779516DDdFF28',
+        protocolFeeReceiver: '0xb925f1ecDAef927C88Ec69E5bdE779516DDdFF28', // receives fees in EURC
+        lendingPoolAddresses: [], // none yet: the pool shape waits for Apxium
+        revokedAdminAddresses: [], // deployer checked separately (DEPLOYER_ADDRESS)
+        isTestnet: false,
+        tenderlySupported: true,
+        // Canonical Kasu anchor, so epoch numbers AND start times equal Base USDC's. SystemVariables.initialize rejects
+        // an anchor older than a week: deploy_1 starts at the latest epoch boundary of this anchor, then
+        // scripts/deploy/alignEpochAnchor.ts moves the anchor back (number only) and epochGate.ts proves the match.
+        initialEpochStartTimestamp: 1717653600, // Thu, 6 Jun 2024 06:00:00 UTC
     },
 
     // XDC Network

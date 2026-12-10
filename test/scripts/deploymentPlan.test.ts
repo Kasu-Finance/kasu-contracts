@@ -12,6 +12,7 @@ import {
     planAddresses,
     planToMap,
     requiredInitializedProxies,
+    resolveInitialEpochStart,
     resolveKsuInitialPrice,
 } from '../../scripts/_utils/deploymentPlan';
 import {
@@ -110,9 +111,42 @@ describe('KSU initial price', () => {
     });
 });
 
+describe('initial epoch start', () => {
+    const WEEK = 7 * 24 * 3600;
+    const CANONICAL = 1717653600;
+    it('defaults to four days before the chain time when no anchor is configured', () => {
+        assert.deepEqual(resolveInitialEpochStart(undefined, 2_000_000_000), {
+            timestamp: 2_000_000_000 - 4 * 24 * 3600,
+            needsAnchorMigration: false,
+        });
+    });
+    it('uses an anchor inside the last week as is', () => {
+        const now = CANONICAL + 3 * 24 * 3600;
+        assert.deepEqual(resolveInitialEpochStart(CANONICAL, now), { timestamp: CANONICAL, needsAnchorMigration: false });
+        assert.deepEqual(resolveInitialEpochStart(CANONICAL, CANONICAL), { timestamp: CANONICAL, needsAnchorMigration: false });
+    });
+    it('starts an older anchor at its latest boundary, same start times, and asks for the migration', () => {
+        // 2026-12-10 14:00 UTC (a Thursday after 06:00): boundary = that Thursday 06:00 UTC
+        const now = 1796911200;
+        const r = resolveInitialEpochStart(CANONICAL, now);
+        assert.equal(r.needsAnchorMigration, true);
+        assert.equal((r.timestamp - CANONICAL) % WEEK, 0, 'same start time as the canonical anchor');
+        assert.ok(r.timestamp <= now && r.timestamp + WEEK > now, 'inside the window initialize accepts');
+        assert.equal(new Date(r.timestamp * 1000).toISOString(), '2026-12-10T06:00:00.000Z');
+    });
+    it('is exact at a boundary and one second before it', () => {
+        const boundary = CANONICAL + 100 * WEEK;
+        assert.equal(resolveInitialEpochStart(CANONICAL, boundary).timestamp, boundary);
+        assert.equal(resolveInitialEpochStart(CANONICAL, boundary - 1).timestamp, boundary - WEEK);
+    });
+    it('refuses an anchor in the future', () => {
+        assert.throws(() => resolveInitialEpochStart(CANONICAL + 1, CANONICAL), /after the chain/);
+    });
+});
+
 describe('test mocks are never deployed on a real chain', () => {
     it('refuses mocks outside localhost and hardhat', () => {
-        for (const network of ['base', 'xdc', 'xdc-usdc', 'base-sepolia', 'plume', 'anything']) {
+        for (const network of ['base', 'base-eurc', 'xdc', 'xdc-usdc', 'base-sepolia', 'plume', 'anything']) {
             assert.throws(
                 () => assertTestMocksAllowed(network, { mockUsdc: true, systemVariablesTestable: false }),
                 /Refusing to deploy/,

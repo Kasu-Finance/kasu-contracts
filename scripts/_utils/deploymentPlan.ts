@@ -221,6 +221,33 @@ export function resolveKsuInitialPrice(
     return value;
 }
 
+export const EPOCH_DURATION_SECONDS = 7 * 24 * 3600;
+
+/**
+ * The `initialEpochStartTimestamp` deploy_1 passes to `SystemVariables.initialize`, which accepts only
+ * `[chainNow - 1 week + 1, chainNow]`. `configured` undefined: `chainNow - 4 days` (no alignment, local use).
+ * `configured` inside the window: used as is. `configured` older (the canonical anchor of a new deployment): the latest
+ * epoch boundary of that anchor at or before `chainNow`, so epoch start times are already identical to the second and
+ * only the epoch NUMBER differs (`needsAnchorMigration`; `scripts/deploy/alignEpochAnchor.ts` fixes it). A future
+ * anchor is refused. `chainNow` is the latest block's timestamp, not the local clock.
+ */
+export function resolveInitialEpochStart(
+    configured: number | undefined,
+    chainNow: number,
+): { timestamp: number; needsAnchorMigration: boolean } {
+    if (configured === undefined) {
+        return { timestamp: chainNow - 4 * 24 * 3600, needsAnchorMigration: false };
+    }
+    if (configured > chainNow) {
+        throw new Error(`initialEpochStartTimestamp ${configured} is after the chain's time ${chainNow}`);
+    }
+    if (configured + EPOCH_DURATION_SECONDS > chainNow) {
+        return { timestamp: configured, needsAnchorMigration: false };
+    }
+    const epochs = Math.floor((chainNow - configured) / EPOCH_DURATION_SECONDS);
+    return { timestamp: configured + epochs * EPOCH_DURATION_SECONDS, needsAnchorMigration: true };
+}
+
 /** Contract name behind an export name in a deployment mode (the Lite contracts replace five of them). */
 export function contractNameFor(exportName: string, mode: DeploymentMode): string {
     const lite: Record<string, string> = {

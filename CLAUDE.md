@@ -34,20 +34,42 @@ forge doc --build     # Generate documentation
 
 ## Deployment
 
+There is no `deploy` task: a deployment is three scripts run in order (`deploy_1.ts` deploys and initializes,
+`deploy_2.ts` grants the Safes their roles, `deploy_3.ts` hands ProxyAdmins/Beacons to the Kasu Safe and revokes the
+deployer). A **new production stack** also needs, between `deploy_1` and `deploy_3`, the epoch anchor alignment and
+the KYC signer (see "New deployment run order" below; full runbook for Base EURC:
+`ops/plans/eurc-chain-runbook.md` in the workspace repo).
+
 ```bash
-# 1. Setup environment file (copy and fill in private keys)
-cp scripts/_env/.env.example scripts/_env/.base.env
-# Edit .base.env with DEPLOYER_KEY, ADMIN_KEY, etc.
+# 1. Environment file (keys never leave it; ADMIN_KEY = DEPLOYER_KEY for a new stack, see below)
+cp scripts/_env/.env.example scripts/_env/.<network>.env
 
 # 2. Local development
-npm run node:local                                    # Start local Hardhat node
-npx hardhat --network localhost deploy               # Deploy to local node
+npm run node:local
+npx hardhat --network localhost run scripts/deploy_1.ts
 
-# 3. Production deployment (deployment mode set in chains.ts)
-npx hardhat --network base deploy    # Full deployment with KSU token (deploymentMode: 'full')
-npx hardhat --network plume deploy   # Lite version without token (deploymentMode: 'lite')
-npx hardhat --network xdc deploy     # Lite version without token (deploymentMode: 'lite')
+# 3. Production (deployment mode comes from chains.ts)
+npx hardhat --network <network> run scripts/deploy_1.ts
+npx hardhat --network <network> run scripts/deploy_2.ts
+npx hardhat --network <network> run scripts/deploy_3.ts
 ```
+
+### New deployment run order
+
+1. `deploy_1.ts` — every proxy initialized in its constructor at nonce-planned addresses. SystemVariables starts at
+   the latest boundary of the chain's `initialEpochStartTimestamp` (canonical `1717653600`): same start times,
+   epoch number 0. The allow list gets the placeholder signer from `chains.ts`.
+2. `scripts/deploy/alignEpochAnchor.ts` — one-shot `SystemVariablesEpochAnchorMigration` impl, two
+   `upgradeAndCall`s on the SV ProxyAdmin, back to the same production impl: epoch numbers now match.
+3. `scripts/admin/epochGate.ts` — compares epoch number and start times with the reference stack (Base USDC by
+   default) to the second; any difference = stop.
+4. `DEPLOY_WRITE_ADDRESSES=true scripts/deploy/deployKycSigner.ts`, then `scripts/deploy/setKycSignerDirect.ts`
+   (the deployer still holds ROLE_KASU_ADMIN) — the allow list leaves the placeholder for the stack's own `KasuKycSigner`.
+5. `deploy_2.ts`, epoch gate again, `deploy_3.ts`, smoke test, `validateDeployment.ts`.
+
+`ADMIN_KEY` must equal `DEPLOYER_KEY`: deploy_1 makes three ProxyAdmins (`KsuPrice`, `ClearingCoordinator`,
+`AcceptedRequestsCalculation`) owned by the admin, and deploy_3 transfers only those owned by the deployer.
+Rehearse the whole order on a fork first: `scripts/deploy/rehearseBaseEurc.ts` (as the real deployer, no key).
 
 Deployment mode (full/lite) and protocol fee receiver are now chain-specific in `scripts/_config/chains.ts`.
 Environment files are loaded from `scripts/_env/.{network}.env` (e.g., `.base.env`, `.plume.env`).
@@ -233,10 +255,13 @@ per chain:** Base `0x19798De0…`, XDC AUDD `0x3EB700d2…`, XDC USDC `0x21baeA0
 on that contract from the Kasu multisig** — `KasuAllowList.setNexeraIDSigner` is not
 touched again. Rollback Safe batches: `scripts/deploy/safe-batches/`.
 
-⚠ `scripts/_config/chains.ts` still carries `nexeraIdSigner: 0x29A75f22…` — the
-decommissioned ComPilot `NexeraIDSignerManager` — for every chain. A fresh deployment
-would register a dead signer: point it at that chain's `KasuKycSigner` (or set
-`NEXERA_ID_SIGNER`) before running `deploy`.
+`scripts/_config/chains.ts` carries each live chain's `KasuKycSigner` as `nexeraIdSigner`
+(only the local/testnet entries keep ComPilot's dead `0x29A75f22…`). A **fresh** deployment
+cannot start with its own `KasuKycSigner` (its constructor needs the controller, which
+`deploy_1` creates), so it registers a placeholder (`0x…dEaD`, nobody can sign for it) and
+`scripts/deploy/setKycSignerDirect.ts` points the allow list at the new `KasuKycSigner`
+before `deploy_3`. The smoke test fails while the placeholder or ComPilot's signer is registered,
+or when the signer is not bound to the stack's own controller.
 
 **Key contracts:**
 - `KasuAllowList.sol` - Extends `TxAuthDataVerifierUpgradeable` from vendored NexeraID contracts
@@ -262,7 +287,7 @@ Test naming convention: `test_<feature>_<scenario>`
 
 ## Networks
 
-Configured networks: localhost, hardhat, base-sepolia, base (mainnet), xdc, xdc-apothem, plume
+Configured networks: localhost, hardhat, base-sepolia, base (mainnet, USDC), base-eurc (mainnet, EURC), xdc (AUDD), xdc-usdc, plume (retired)
 
 ## Tax Report Generation
 
@@ -380,7 +405,7 @@ Deployment flags are env-gated (`DEPLOY_MOCK_USDC`, `DEPLOY_SYSTEM_VARIABLES_TES
 
 ### Chain Configuration
 Chain-specific settings are defined in `scripts/_config/chains.ts` and used by `deploy.ts`:
-- **Supported chains**: localhost, hardhat, base-sepolia, base, xdc, plume
+- **Supported chains**: localhost, hardhat, base-sepolia, base, base-eurc, xdc, xdc-usdc, plume
 - **Extensible**: Add new chains to `CHAIN_CONFIGS` or use env variables for unknown chains
 - **Per-chain config**: `deploymentMode`, `wrappedNativeAddress`, `usdcAddress`, `nexeraIdSigner`, `protocolFeeReceiver`, multisig addresses, `isTestnet`
 - **Env overrides**: `WRAPPED_NATIVE_ADDRESS`, `USDC_ADDRESS`, `NEXERA_ID_SIGNER` override chain defaults (but NOT `deploymentMode` or `protocolFeeReceiver` which are chain-specific only)
@@ -399,7 +424,7 @@ Uses Etherscan V2 Multichain API - **single `ETHERSCAN_API_KEY`** works for 100+
 To deploy to a new EVM chain:
 1. Add chain config to `scripts/_config/chains.ts` (including `deploymentMode` and `protocolFeeReceiver`)
 2. Add network to `hardhat.config.ts`
-3. Run: `npx hardhat --network <network> deploy`
+3. Run the new deployment order above (`deploy_1` … `deploy_3`), rehearsed on a fork first
 
 ### Smoke Tests
 
@@ -470,6 +495,17 @@ only — note the pool manager Safe `0x39905d…` holds **no** role on that pool
 Configure via `scripts/_config/chains.ts` or env variables (`KASU_MULTISIG`, `POOL_MANAGER_MULTISIG`, `POOL_ADMIN_MULTISIG`).
 
 See `scripts/smokeTests/README.md` for full documentation.
+
+### Base EURC Deployment Status
+
+Lite stack on Base (chain 8453) with Circle EURC `0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42` (FiatTokenV2_2, the
+same implementation contract as Base USDC; EIP-712 domain name `EURC`, version `2`). Network name `base-eurc`, shares
+`BASE_RPC_URL` and the OZ manifest `.openzeppelin/base.json` with `base`; same Kasu, pool-admin and pool-manager Safes.
+**Every Safe batch must target the EURC `KasuController`, never the Base USDC one.** Status: **not deployed** —
+config and fork rehearsal only (`scripts/deploy/rehearseBaseEurc.ts`, `test/fork/BaseEurcTokenFork.t.sol`). Plan:
+`ops/plans/eurc-base-deployment.md`, runbook: `ops/plans/eurc-chain-runbook.md` (workspace repo).
+Lite on Base = 18 proxies/beacons from deploy_1 + `KasuKycSigner` = 19 contracts (no `KSULockBonus`: the Lite
+plan skips it; the XDC books still list one from the older script).
 
 ### Plume Deployment Status
 

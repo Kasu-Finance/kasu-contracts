@@ -114,6 +114,14 @@ const config: HardhatUserConfig = {
             accounts: getNetworkAccounts('base'),
             timeout: rpcTimeoutMs(),
         },
+        // Second deployment on Base (EURC). Shares BASE_RPC_URL with `base`: one fork serves both stacks, and the
+        // epoch gate reads Base USDC's SystemVariables through the same node.
+        'base-eurc': {
+            url: process.env.BASE_RPC_URL || 'https://mainnet.base.org',
+            chainId: 8453,
+            accounts: getNetworkAccounts('base-eurc'),
+            timeout: rpcTimeoutMs(),
+        },
         xdc: {
             // NOT rpc.xdc.org — see the XDC RPC note in CLAUDE.md.
             url: process.env.XDC_RPC_URL ?? 'https://rpc.primenumbers.xyz/',

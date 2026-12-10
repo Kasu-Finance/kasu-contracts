@@ -402,6 +402,68 @@ async function validateProtocolFeeReceiver(
     return results;
 }
 
+/** Placeholders and retired signers that must never stay registered in a KasuAllowList. */
+const NOT_A_KYC_SIGNER: Record<string, string> = {
+    '0x000000000000000000000000000000000000dead': 'the deploy-time placeholder (chains.ts)',
+    '0x29a75f22ac9a7303abb86ce521bb44c4c69028a0': 'the decommissioned ComPilot NexeraIDSignerManager',
+};
+
+/**
+ * The allow list's KYC signer: not a placeholder or a retired signer, a contract, and the book's `KasuKycSigner` when
+ * the book records one, bound to this deployment's controller (the controller is an immutable of KasuKycSigner, so it
+ * appears in its runtime code).
+ */
+async function validateKycSigner(addresses: Record<string, AddressEntry>): Promise<ValidationResult[]> {
+    const results: ValidationResult[] = [];
+    const allowList = addresses.KasuAllowList?.address;
+    if (!allowList) {
+        return [{ category: 'KYC Signer', passed: false, message: 'KasuAllowList not in the address book' }];
+    }
+    try {
+        const signer: string = await new hre.ethers.Contract(
+            allowList,
+            ['function txAuthDataSignerAddress() view returns (address)'],
+            hre.ethers.provider,
+        ).txAuthDataSignerAddress();
+        const bad = NOT_A_KYC_SIGNER[signer.toLowerCase()];
+        if (bad) {
+            results.push({ category: 'KYC Signer', passed: false, message: `allow list signer ${signer} is ${bad}` });
+            return results;
+        }
+        const code = await hre.ethers.provider.getCode(signer);
+        results.push({
+            category: 'KYC Signer',
+            passed: code !== '0x',
+            message: `allow list signer ${signer} ${code !== '0x' ? 'is a contract' : 'has no code'}`,
+        });
+        const recorded = addresses.KasuKycSigner?.address;
+        if (recorded) {
+            const same = recorded.toLowerCase() === signer.toLowerCase();
+            results.push({
+                category: 'KYC Signer',
+                passed: same,
+                message: same
+                    ? `allow list signer is the book's KasuKycSigner`
+                    : `allow list signer ${signer} is not the book's KasuKycSigner ${recorded}`,
+            });
+            const controller = addresses.KasuController?.address;
+            if (controller && same) {
+                const bound = code.toLowerCase().includes(controller.slice(2).toLowerCase());
+                results.push({
+                    category: 'KYC Signer',
+                    passed: bound,
+                    message: bound
+                        ? `KasuKycSigner is bound to this deployment's KasuController ${controller}`
+                        : `KasuKycSigner is NOT bound to this deployment's KasuController ${controller}`,
+                });
+            }
+        }
+    } catch (error) {
+        results.push({ category: 'KYC Signer', passed: false, message: `could not read the KYC signer: ${error}` });
+    }
+    return results;
+}
+
 async function main() {
     const networkName = hre.network.name;
     const blockNumber = await hre.ethers.provider.getBlockNumber();
@@ -508,6 +570,10 @@ async function main() {
         addresses.SystemVariables!.address!,
     );
     allResults.push(...protocolResults);
+
+    // 3a. Validate the KYC signer of the allow list
+    console.log('📋 Validating KYC Signer...\n');
+    allResults.push(...(await validateKycSigner(addresses)));
 
     // 3b. Validate deployment state (initialization, registry, price contract, test mocks)
     console.log('📋 Validating Deployment State...\n');

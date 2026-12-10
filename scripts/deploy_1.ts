@@ -39,6 +39,7 @@ import {
     deploymentSteps,
     planAddresses,
     planToMap,
+    resolveInitialEpochStart,
     resolveKsuInitialPrice,
 } from './_utils/deploymentPlan';
 import { assertTestMocksAllowed } from './_utils/testMockPolicy';
@@ -255,11 +256,20 @@ async function main() {
         ? undefined
         : resolveKsuInitialPrice(process.env.KSU_INITIAL_PRICE, isLocal);
 
+    // Epoch anchor from the chain config (canonical Thursday 06:00 UTC). An anchor older than a week is not accepted by
+    // SystemVariables.initialize: start at its latest boundary (same start times) and align the number afterwards.
+    const latestBlock = await hre.ethers.provider.getBlock('latest');
+    const epochStart = resolveInitialEpochStart(chainConfig.initialEpochStartTimestamp, Number(latestBlock!.timestamp));
+    if (epochStart.needsAnchorMigration && isNewDeployment) {
+        console.log(
+            `epoch anchor: ${chainConfig.initialEpochStartTimestamp} is older than a week; SystemVariables starts at ` +
+                `its latest boundary ${epochStart.timestamp} (${new Date(epochStart.timestamp * 1000).toUTCString()}). ` +
+                `Run scripts/deploy/alignEpochAnchor.ts next, before anything else.`,
+        );
+    }
+
     const systemVariablesSetup: SystemVariablesSetupStruct = {
-        // Use chain config if set (aligned to Thursday 06:00 UTC), otherwise default to 4 days ago
-        initialEpochStartTimestamp:
-            chainConfig.initialEpochStartTimestamp ??
-            Math.round(Date.now() / 1000) - 3600 * 24 * 4,
+        initialEpochStartTimestamp: epochStart.timestamp,
         clearingPeriodLength: 3600 * 48,
         performanceFee: 10_00,
         loyaltyThresholds: isLiteDeployment ? [] : [1_00, 5_00],
