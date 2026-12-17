@@ -1,4 +1,4 @@
-import { HardhatUserConfig, subtask } from 'hardhat/config';
+import { extendEnvironment, HardhatUserConfig, subtask } from 'hardhat/config';
 import '@nomicfoundation/hardhat-toolbox';
 import '@nomicfoundation/hardhat-foundry';
 import path from 'path';
@@ -10,6 +10,7 @@ import "hardhat-contract-sizer";
 import * as dotenv from 'dotenv';
 import { rpcTimeoutMs } from './scripts/_utils/rpcTimeout';
 import { hardhatNetworkAccounts, loadNetworkEnvNonSigner } from './scripts/_utils/networkEnv';
+import { assertLockedNetworkClean } from './scripts/_config/chains';
 
 // Load generic .env file for shared config (ETHERSCAN_API_KEY, etc.)
 dotenv.config({ path: path.join(__dirname, 'scripts', '_env', '.env') });
@@ -20,6 +21,9 @@ function getNetworkAccounts(networkName: string): string[] {
     loadNetworkEnvNonSigner(networkName);
     return hardhatNetworkAccounts(networkName);
 }
+
+// Every command on a locked network (base-eurc, base-usdt) stops here when the environment overrides chains.ts.
+extendEnvironment((hre) => assertLockedNetworkClean(hre.network.name));
 
 subtask(TASK_COMPILE_SOLIDITY_GET_SOURCE_PATHS).setAction(
     async (_, hre, runSuper) => {

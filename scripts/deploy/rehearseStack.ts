@@ -4,7 +4,7 @@
  * repo), as the REAL deployer from its real nonce, without its key (anvil impersonation through FORK_DEPLOYER, refused
  * off a local node). For each stack, in the order given:
  *
- *   refusals (wrong deployer, USDC_ADDRESS set) → deploy_1 → refusals (epoch gate and deploy_3 before the anchor)
+ *   refusals (wrong deployer, stray overrides) → deploy_1 → refusals (epoch gate and deploy_3 before the anchor)
  *   → alignEpochAnchor → epochGate → deployKycSigner → setKycSignerDirect → deploy_2 → epochGate → deploy_3 → epochGate
  *   → smoke → validateDeployment → pool batches A–C built by buildPoolBatch.ts and executed from the impersonated Safes
  *   → read-back → smoke with the pool → refusals (batches against another stack's contracts) → token/flow fork test
@@ -71,6 +71,10 @@ async function rehearseStack(stack: AssetStack, deployer: string, provider: Json
     const builder = network === 'base-eurc' ? 'scripts/deploy/buildBaseEurcPoolBatch.ts' : 'scripts/deploy/buildPoolBatch.ts';
     const checker = network === 'base-eurc' ? 'scripts/smokeTests/checkEurcPoolSetup.ts' : 'scripts/smokeTests/checkPoolSetup.ts';
 
+    // a value meant for another network (any env file reaches every network) must stop the script before it sends
+    const strayOverride = (script: string, name: string, value: string = ANVIL_ACCOUNT_0, extra: NodeJS.ProcessEnv = {}) =>
+        refused(script, `${path.basename(script, '.ts')} with a stray ${name}`, new RegExp(`${network}: remove ${name} from the shell`), { ...extra, [name]: value });
+
     const startNonce = await nonceOf(provider, deployer);
     const forkBlock = Number(await provider.send('eth_blockNumber', []));
     console.log(`\n######## ${network}: fork block ${forkBlock}, deployer ${deployer} nonce ${startNonce}`);
@@ -81,9 +85,9 @@ async function rehearseStack(stack: AssetStack, deployer: string, provider: Json
         DEPLOYER_ADDRESS: ANVIL_ACCOUNT_0,
         ADMIN_ADDRESS: ANVIL_ACCOUNT_0,
     });
-    refused('scripts/deploy_1.ts', 'deploy_1 with USDC_ADDRESS set', /USDC_ADDRESS set in the environment/, {
-        USDC_ADDRESS: CHAIN_CONFIGS.base.usdcAddress,
-    });
+    strayOverride('scripts/deploy_1.ts', 'USDC_ADDRESS', CHAIN_CONFIGS.base.usdcAddress);
+    strayOverride('scripts/deploy_1.ts', 'KASU_MULTISIG');
+    strayOverride('scripts/deploy_1.ts', 'PROTOCOL_FEE_CLAIMER');
     if (fs.existsSync(book)) fail('a refused deploy_1 wrote an address book');
     if ((await nonceOf(provider, deployer)) !== startNonce || (await nonceOf(provider, ANVIL_ACCOUNT_0)) !== strangerNonce)
         fail('a refused deploy_1 sent a transaction');
@@ -92,12 +96,22 @@ async function rehearseStack(stack: AssetStack, deployer: string, provider: Json
     const afterDeploy1 = await nonceOf(provider, deployer);
     refused('scripts/admin/epochGate.ts', 'epoch gate before the anchor is aligned', /EPOCH GATE FAILED: currentEpochNumber/);
     refused('scripts/deploy_3.ts', 'deploy_3 before the anchor is aligned', /epoch gate failed against base; nothing sent/);
-    if ((await nonceOf(provider, deployer)) !== afterDeploy1) fail('a refused deploy_3 sent a transaction');
+    strayOverride('scripts/deploy/alignEpochAnchor.ts', 'KASU_MULTISIG');
+    if ((await nonceOf(provider, deployer)) !== afterDeploy1) fail('a refused deploy_3 or alignEpochAnchor sent a transaction');
 
     hh('scripts/deploy/alignEpochAnchor.ts', '2. align the epoch anchor (number only)');
     hh('scripts/admin/epochGate.ts', '3. EPOCH GATE (after the anchor)');
+    const afterAnchor = await nonceOf(provider, deployer);
+    strayOverride('scripts/admin/epochGate.ts', 'EPOCH_REFERENCE_NETWORK', network); // would compare the stack with itself
+    strayOverride('scripts/deploy/deployKycSigner.ts', 'KYC_SIGNER_KEY_ADDRESS');
+    if ((await nonceOf(provider, deployer)) !== afterAnchor) fail('a refused deployKycSigner sent a transaction');
     hh('scripts/deploy/deployKycSigner.ts', '4. deploy KasuKycSigner', { DEPLOY_WRITE_ADDRESSES: 'true' });
     hh('scripts/deploy/setKycSignerDirect.ts', '5. allow list -> KasuKycSigner (replaces the placeholder)');
+    const beforeRoles = await nonceOf(provider, deployer);
+    strayOverride('scripts/deploy_2.ts', 'KASU_MULTISIG');
+    strayOverride('scripts/deploy_2.ts', 'PROTOCOL_FEE_CLAIMER');
+    strayOverride('scripts/deploy_3.ts', 'KASU_MULTISIG');
+    if ((await nonceOf(provider, deployer)) !== beforeRoles) fail('a refused deploy_2 or deploy_3 sent a transaction');
     hh('scripts/deploy_2.ts', '6. deploy_2 (roles to the Safes)');
     hh('scripts/admin/epochGate.ts', '7. EPOCH GATE (before the handover)');
     hh('scripts/deploy_3.ts', '8. deploy_3 (ownership to the Kasu Safe, deployer admin revoked)');
@@ -136,6 +150,9 @@ async function rehearseStack(stack: AssetStack, deployer: string, provider: Json
         hh('scripts/deploy/forkExecuteSafeBatch.ts', `12${x.toLowerCase()}. execute batch ${x} from its Safe`, { BATCH_FILE: batchPath(network, x) });
     };
     writePlan();
+    for (const name of ['KASU_MULTISIG', 'PROTOCOL_FEE_CLAIMER', 'POOL_ADMIN_MULTISIG'])
+        strayOverride(builder, name, ANVIL_ACCOUNT_0, { [planVar]: planPath, BATCH: 'A' });
+    if (fs.existsSync(batchPath(network, 'A'))) fail('a refused batch was written');
     batch('A', 'createPool, epoch gate first');
     const poolCreatedTopic = LendingPoolFactory__factory.createInterface().getEvent('PoolCreated')!.topicHash;
     const created = await provider.getLogs({ address: b.LendingPoolFactory.address, topics: [poolCreatedTopic], fromBlock: forkBlock + 1, toBlock: 'latest' }); // local blocks only: no upstream log query
@@ -149,8 +166,8 @@ async function rehearseStack(stack: AssetStack, deployer: string, provider: Json
     writePlan();
     batch('B', `pool roles on the ${symbol} controller`);
     batch('C', '12-month fixed term + allowlist');
-    hh(checker, '12d. read-back of batches A–C', { [planVar]: planPath, LENDING_POOL_ADDRESSES: poolAddress });
-    hh('scripts/smokeTests/validateDeploymentComplete.ts', '12e. smoke test with the pool', { LENDING_POOL_ADDRESSES: poolAddress });
+    hh(checker, '12d. read-back of batches A–C', { [planVar]: planPath, FORK_LENDING_POOL_ADDRESSES: poolAddress });
+    hh('scripts/smokeTests/validateDeploymentComplete.ts', '12e. smoke test with the pool', { FORK_LENDING_POOL_ADDRESSES: poolAddress });
 
     // A book holding another stack's manager and controller (a copy-paste slip) must never become a batch: with the
     // other stack's book present, and with it missing (sibling not deployed, or deployed and not committed).
@@ -269,7 +286,7 @@ export async function rehearse(deployerArg: string | undefined, networks: string
         for (const n of networks.slice(0, -1)) {
             const { hh } = hardhatFor(n, env);
             hh('scripts/admin/epochGate.ts', '14. EPOCH GATE again, after the later stacks');
-            hh('scripts/smokeTests/validateDeploymentComplete.ts', '14. smoke test again', { LENDING_POOL_ADDRESSES: pools[n] });
+            hh('scripts/smokeTests/validateDeploymentComplete.ts', '14. smoke test again', { FORK_LENDING_POOL_ADDRESSES: pools[n] });
             hh('scripts/admin/validateDeployment.ts', '14. validateDeployment again', { AUTO_VERIFY: 'false' });
         }
         console.log(`\nREHEARSAL PASSED (${networks.join(', then ')})`);

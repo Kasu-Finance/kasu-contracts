@@ -2,15 +2,17 @@ import * as hre from 'hardhat';
 import { JsonRpcProvider, Signer, Wallet } from 'ethers';
 import { loadNetworkEnvNonSigner, networkSignerKeys, readNetworkEnv } from '../_utils/networkEnv';
 import { checkDeployerGuard } from '../_utils/deployerGuard';
-import { CHAIN_CONFIGS } from '../_config/chains';
+import { assertLockedNetworkClean, CHAIN_CONFIGS } from '../_config/chains';
 
 /**
  * Signers for a network: keys come ONLY from scripts/_env/.<network>.env (scripts/_utils/networkEnv.ts), never from
  * process.env or another network's file. On a network with `expectedDeployer` (base-eurc) the deployer guard prints
- * deployer/admin and throws unless both are that address, before any caller can send a transaction.
+ * deployer/admin and throws unless both are that address, before any caller can send a transaction; environment
+ * overrides of its chains.ts settings are refused first.
  */
 export async function getAccounts(networkName: string) {
     loadNetworkEnvNonSigner(networkName); // its other variables, as dotenv.config did (first wins)
+    assertLockedNetworkClean(networkName);
     const signers = await resolveSigners(networkName);
     const expectedDeployer = CHAIN_CONFIGS[networkName]?.expectedDeployer;
     if (expectedDeployer) {

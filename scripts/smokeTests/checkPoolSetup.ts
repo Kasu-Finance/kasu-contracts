@@ -4,7 +4,7 @@
  * ROLE_POOL_CLEARING_MANAGER; pool manager Safe: ROLE_POOL_MANAGER, ROLE_POOL_FUNDS_MANAGER); on FixedTermDeposit: the
  * config count moved by exactly the plan's configs (the count before comes from <network>-batch-C.counts.json, else
  * 0), each config's tranche, and every allowlist entry. Also requires the pool in chains.ts lendingPoolAddresses so
- * the smoke test validates its roles (LENDING_POOL_ADDRESSES counts too, for a fork rehearsal). Any miss = exit 1. Sends nothing.
+ * the smoke test validates its roles (on a local fork FORK_LENDING_POOL_ADDRESSES counts too). Any miss = exit 1. Sends nothing.
  *
  *   USDT_POOL_PLAN=<plan.json> npx hardhat --network base-usdt run scripts/smokeTests/checkPoolSetup.ts
  *   EURC_POOL_PLAN=<plan.json> npx hardhat --network base-eurc run scripts/smokeTests/checkEurcPoolSetup.ts
@@ -14,6 +14,7 @@ import path from 'path';
 import hre from 'hardhat';
 import { Contract, getAddress } from 'ethers';
 import { bookAddress, checkPoolState, expectedPoolRoles, PoolState, ROLE, roleKey } from '../deploy/poolBatchLib';
+import { poolsToCheck } from '../_utils/forkPools';
 import { assertStackIdentity, loadPoolBatchContext } from '../deploy/poolBatchContext';
 
 /** `only`: the one network this entry point accepts (default: any stack in assetStacks.ts). */
@@ -38,9 +39,9 @@ export async function checkPoolSetup(only?: string) {
     );
     const countsFile = path.join(__dirname, '..', 'deploy', 'out', `${stack.network}-batch-C.counts.json`);
     const before: Record<string, string> = fs.existsSync(countsFile) ? JSON.parse(fs.readFileSync(countsFile, 'utf-8')) : {};
-    // The smoke test validates pool roles for chains.ts lendingPoolAddresses, or LENDING_POOL_ADDRESSES when set.
-    const envPools = (process.env.LENDING_POOL_ADDRESSES ?? '').split(',').map((x) => x.trim()).filter(Boolean);
-    const listed = new Set([...cfg.lendingPoolAddresses, ...envPools].map((a) => getAddress(a)));
+    // The smoke test validates pool roles for the same list.
+    const url = (hre.network.config as { url?: string }).url;
+    const listed = new Set(poolsToCheck(cfg.lendingPoolAddresses, url).map((a) => getAddress(a)));
 
     console.log(`\n${stack.symbol} pool set-up read-back — controller ${controllerAddr} (${stack.network} book)`);
     const misses: string[] = [];
@@ -69,7 +70,7 @@ export async function checkPoolSetup(only?: string) {
         }
         console.log(`       ${pool} fixed-term configs: ${countBefore} before, ${state.configCount} now, plan ${(p.fixedTerm ?? []).length}`);
         misses.push(...checkPoolState(p, safes, state, countBefore));
-        if (!listed.has(pool)) misses.push(`${pool}: not in chains.ts ${stack.network} lendingPoolAddresses nor LENDING_POOL_ADDRESSES (the smoke test would skip its roles)`);
+        if (!listed.has(pool)) misses.push(`${pool}: not in chains.ts ${stack.network} lendingPoolAddresses (the smoke test would skip its roles)`);
     }
 
     if (misses.length > 0) {

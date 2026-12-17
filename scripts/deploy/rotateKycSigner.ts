@@ -1,6 +1,7 @@
 import hre from 'hardhat';
 import * as fs from 'fs';
 import * as path from 'path';
+import { CHAIN_CONFIGS, getChainConfig } from '../_config/chains';
 import { getDeploymentFilePath } from '../_utils/deploymentFileFactory';
 
 /**
@@ -126,7 +127,7 @@ async function main() {
     const allowList = hre.ethers.getAddress(allowListAddress);
 
     // --- Target signer ---------------------------------------------------------
-    const rawTarget = process.env.KYC_SIGNER_ADDRESS ?? readDeployedAddress(networkName, KYC_SIGNER_ENTRY_NAME);
+    const rawTarget = process.env.KYC_SIGNER_ADDRESS || readDeployedAddress(networkName, KYC_SIGNER_ENTRY_NAME);
     if (!rawTarget) {
         throw new Error(
             `No ${KYC_SIGNER_ENTRY_NAME} address for network '${networkName}'. Deploy it first with ` +
@@ -208,7 +209,8 @@ async function main() {
     console.log(`\nsetNexeraIDSigner is onlyAdmin — the executing Safe must hold ROLE_KASU_ADMIN (${ROLE_KASU_ADMIN})`);
     console.log(`on KasuController ${controllerAddress ?? '(not in addresses file)'}.`);
 
-    const adminSafe = process.env.KASU_ADMIN_SAFE;
+    const lockedChain = CHAIN_CONFIGS[networkName]?.expectedDeployer ? getChainConfig(networkName) : undefined;
+    const adminSafe = lockedChain?.kasuMultisig ?? process.env.KASU_ADMIN_SAFE;
     if (adminSafe && controllerAddress) {
         if (!hre.ethers.isAddress(adminSafe)) {
             throw new Error(`KASU_ADMIN_SAFE is not a valid address: ${adminSafe}`);

@@ -4,7 +4,7 @@ import * as path from 'path';
 import { getChainConfig } from '../_config/chains';
 import { checkDeploymentState } from '../_utils/deploymentState';
 import { finalPhaseForbiddenAdmins } from '../_utils/deploymentWiring';
-import { resolvePhase1Admin } from '../_utils/phaseAdmin';
+import { namedDeployer, resolvePhase1Admin } from '../_utils/phaseAdmin';
 import { getDeploymentFilePath } from '../_utils/deploymentFileFactory';
 import { readAddressBook } from '../_utils/deploymentRecovery';
 
@@ -684,8 +684,9 @@ async function main() {
     const deploymentMode = chainConfig.deploymentMode;
 
     // Read-only: the address file is never created or changed here.
-    // ADDRESS_BOOK: another (read-only) copy of the book, e.g. the rehearsal's copy with the fork's KASU entry
-    const book = readAddressBook(process.env.ADDRESS_BOOK ?? getDeploymentFilePath(networkName).filePath);
+    // ADDRESS_BOOK: another (read-only) copy of the book, e.g. the rehearsal's copy with the fork's KASU entry;
+    // refused on a locked network
+    const book = readAddressBook(process.env.ADDRESS_BOOK || getDeploymentFilePath(networkName).filePath);
     if (!book) {
         console.error(`No deployment file found for network: ${networkName}`);
         process.exitCode = 1;
@@ -874,7 +875,7 @@ async function main() {
             ? finalPhaseForbiddenAdmins({
                   multisig: chainConfig.kasuMultisig,
                   admin: phase1Admin,
-                  deployer: process.env.DEPLOYER_ADDRESS,
+                  deployer: namedDeployer(networkName),
                   revoked: chainConfig.revokedAdminAddresses,
               })
             : [],

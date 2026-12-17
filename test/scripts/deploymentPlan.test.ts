@@ -15,7 +15,6 @@ import {
     resolveInitialEpochStart,
     secondsToNextEpochBoundary,
     assertClearOfEpochBoundary,
-    assertNoAddressOverrides,
     resolveKsuInitialPrice,
 } from '../../scripts/_utils/deploymentPlan';
 import {
@@ -247,7 +246,7 @@ describe('test mocks are never deployed on a real chain', () => {
     });
 });
 
-describe('epoch boundary and address-override guards', () => {
+describe('epoch boundary guard', () => {
     const CANONICAL = 1717653600; // Thu 06:00 UTC
     const WEEK = 7 * 24 * 3600;
     const boundary = CANONICAL + 130 * WEEK;
@@ -261,14 +260,5 @@ describe('epoch boundary and address-override guards', () => {
         assert.doesNotThrow(() => assertClearOfEpochBoundary(CANONICAL, boundary - 31 * 60, 'deploy_1'));
         assert.doesNotThrow(() => assertClearOfEpochBoundary(CANONICAL, boundary, 'deploy_1'));
         assert.doesNotThrow(() => assertClearOfEpochBoundary(CANONICAL, boundary + 60, 'deploy_1'));
-    });
-    it('refuses USDC_ADDRESS, NEXERA_ID_SIGNER or WRAPPED_NATIVE_ADDRESS overrides', () => {
-        assert.doesNotThrow(() => assertNoAddressOverrides('base-eurc', {}));
-        assert.doesNotThrow(() => assertNoAddressOverrides('base-eurc', { USDC_ADDRESS: '' }));
-        for (const network of ['base-eurc', 'base-usdt']) {
-            for (const v of ['USDC_ADDRESS', 'NEXERA_ID_SIGNER', 'WRAPPED_NATIVE_ADDRESS']) {
-                assert.throws(() => assertNoAddressOverrides(network, { [v]: '0x1' }), new RegExp(`${network}: ${v}`));
-            }
-        }
     });
 });

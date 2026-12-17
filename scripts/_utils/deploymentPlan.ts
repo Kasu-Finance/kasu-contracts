@@ -277,20 +277,6 @@ export function assertClearOfEpochBoundary(
     }
 }
 
-/** Env variables that override a chain's addresses in getChainConfig. */
-export const ADDRESS_OVERRIDE_VARS = ['USDC_ADDRESS', 'NEXERA_ID_SIGNER', 'WRAPPED_NATIVE_ADDRESS'] as const;
-
-/** A locked production network takes its asset, signer and wrapped-native addresses from chains.ts only. */
-export function assertNoAddressOverrides(network: string, env: NodeJS.ProcessEnv = process.env): void {
-    const set = ADDRESS_OVERRIDE_VARS.filter((v) => (env[v] ?? '') !== '');
-    if (set.length > 0) {
-        throw new Error(
-            `${network}: ${set.join(', ')} set in the environment would override chains.ts. Unset ` +
-                `${set.length === 1 ? 'it' : 'them'} (shell and scripts/_env/ files) and run again.`,
-        );
-    }
-}
-
 /** Contract name behind an export name in a deployment mode (the Lite contracts replace five of them). */
 export function contractNameFor(exportName: string, mode: DeploymentMode): string {
     const lite: Record<string, string> = {

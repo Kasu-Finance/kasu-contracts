@@ -420,7 +420,8 @@ Chain-specific settings are defined in `scripts/_config/chains.ts` and used by `
 - **Supported chains**: localhost, hardhat, base-sepolia, base, base-eurc, base-usdt, xdc, xdc-usdc, plume
 - **Extensible**: Add new chains to `CHAIN_CONFIGS` or use env variables for unknown chains
 - **Per-chain config**: `deploymentMode`, `wrappedNativeAddress`, `usdcAddress`, `nexeraIdSigner`, `protocolFeeReceiver`, multisig addresses, `isTestnet`
-- **Env overrides**: `WRAPPED_NATIVE_ADDRESS`, `USDC_ADDRESS`, `NEXERA_ID_SIGNER` override chain defaults (but NOT `deploymentMode` or `protocolFeeReceiver` which are chain-specific only)
+- **Env overrides**: `WRAPPED_NATIVE_ADDRESS`, `USDC_ADDRESS`, `NEXERA_ID_SIGNER`, the multisigs, `PROTOCOL_FEE_CLAIMER` and `LENDING_POOL_ADDRESSES` override chain defaults (but NOT `deploymentMode` or `protocolFeeReceiver` which are chain-specific only)
+- **Locked networks** (`expectedDeployer` set: base-eurc, base-usdt): no override at all. `scripts/_config/lockedNetwork.ts` lists every refused variable; `hardhat.config.ts`, `getChainConfig` and `getAccounts` all run the refusal, which names the variable and the env file or shell it comes from. A new override must be added there (`test/scripts/lockedNetwork.test.ts` fails otherwise)
 
 ### Contract Verification (Etherscan V2)
 Uses Etherscan V2 Multichain API - **single `ETHERSCAN_API_KEY`** works for 100+ chains including:
@@ -449,7 +450,8 @@ npx hardhat --network base run scripts/smokeTests/validateDeploymentComplete.ts
 # Basic role and ownership validation (quick check, no pools)
 npx hardhat --network base run scripts/smokeTests/validateRolesAndOwnership.ts
 
-# Manual pool specification (optional override)
+# Manual pool specification (optional override; on base-eurc/base-usdt list the pool in chains.ts instead,
+# a local fork takes FORK_LENDING_POOL_ADDRESSES)
 LENDING_POOL_ADDRESSES=0xpool1,0xpool2 \
   npx hardhat --network base run scripts/smokeTests/validateDeploymentComplete.ts
 ```

@@ -4,6 +4,10 @@
  * This configuration is extensible - add new chains as needed.
  * All addresses should be checksummed.
  */
+import { assertNoOverrides } from './lockedNetwork';
+
+/** Public address of the KMS key behind every deployment's KasuKycSigner. */
+export const KYC_KMS_ADDRESS = '0xe99a7ec33cef5b09db5e7af9a9b0a648660244f6';
 
 export interface ChainConfig {
     /** Human-readable chain name */
@@ -47,6 +51,7 @@ export interface ChainConfig {
      * The only EOA allowed to sign deployment transactions on this network, as deployer AND admin. When set, every
      * script that gets signers through getAccounts prints deployer/admin and refuses to go on unless both equal it
      * (scripts/_utils/deployerGuard.ts). Optional EXPECTED_DEPLOYER in the network's env file must agree.
+     * It also locks the network: no environment variable overrides this config (scripts/_config/lockedNetwork.ts).
      */
     expectedDeployer?: string;
     /**
@@ -284,9 +289,12 @@ export const CHAIN_CONFIGS: Record<string, ChainConfig> = {
 /**
  * Get chain configuration for a network.
  * Falls back to env variables if chain is not in known configs.
+ * A locked network (`expectedDeployer`) is returned exactly as written above; an override in the environment is refused.
  */
 export function getChainConfig(networkName: string): ChainConfig {
     const config = CHAIN_CONFIGS[networkName];
+    assertLockedNetworkClean(networkName);
+    if (config?.expectedDeployer) return { ...config };
 
     if (config) {
         // Parse lending pool addresses from env if provided (comma-separated)
@@ -296,7 +304,7 @@ export function getChainConfig(networkName: string): ChainConfig {
 
         return {
             ...config,
-            // Allow env overrides for any chain (except deploymentMode and protocolFeeReceiver)
+            // Allow env overrides for any chain that is not locked (except deploymentMode and protocolFeeReceiver)
             wrappedNativeAddress: process.env.WRAPPED_NATIVE_ADDRESS || config.wrappedNativeAddress,
             usdcAddress: process.env.USDC_ADDRESS || config.usdcAddress,
             nexeraIdSigner: process.env.NEXERA_ID_SIGNER || config.nexeraIdSigner,
@@ -351,6 +359,12 @@ export function getChainConfig(networkName: string): ChainConfig {
         isTestnet: process.env.IS_TESTNET === 'true',
         tenderlySupported: false, // Unknown chains default to no Tenderly support
     };
+}
+
+/** Refuses environment overrides on a locked network (`expectedDeployer`); does nothing on any other. */
+export function assertLockedNetworkClean(networkName: string, env: NodeJS.ProcessEnv = process.env): void {
+    const config = CHAIN_CONFIGS[networkName];
+    if (config?.expectedDeployer) assertNoOverrides(networkName, config, env);
 }
 
 function localDeploymentMode(fallback: 'full' | 'lite'): 'full' | 'lite' {

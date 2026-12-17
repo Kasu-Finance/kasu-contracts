@@ -10,15 +10,16 @@
  *
  * Usage (after `DEPLOY_WRITE_ADDRESSES=true npx hardhat --network base-eurc run scripts/deploy/deployKycSigner.ts`):
  *   npx hardhat --network base-eurc run scripts/deploy/setKycSignerDirect.ts
- * Env: KYC_SIGNER_KEY_ADDRESS overrides the expected signing key (default: the KMS key of every chain).
+ * Env: KYC_SIGNER_KEY_ADDRESS overrides the expected signing key (default: the KMS key of every chain);
+ * refused on a locked network (base-eurc, base-usdt).
  */
 import hre from 'hardhat';
 import { Contract, getAddress } from 'ethers';
+import { KYC_KMS_ADDRESS } from '../_config/chains';
 import { getAccounts } from '../_modules/getAccounts';
 import { getDeploymentFilePath } from '../_utils/deploymentFileFactory';
 import { readAddressBook } from '../_utils/deploymentRecovery';
 
-const DEFAULT_KMS_SIGNER_ADDRESS = '0xe99a7ec33cef5b09db5e7af9a9b0a648660244f6';
 const ROLE_KASU_ADMIN = '0x0000000000000000000000000000000000000000000000000000000000000000';
 
 function fail(message: string): never {
@@ -34,9 +35,8 @@ async function main() {
         book.KasuKycSigner?.address ??
             fail('KasuKycSigner not in the book: run deployKycSigner.ts with DEPLOY_WRITE_ADDRESSES=true first'),
     );
-    const expectedKey = getAddress(process.env.KYC_SIGNER_KEY_ADDRESS ?? DEFAULT_KMS_SIGNER_ADDRESS);
-
-    const [, admin] = await getAccounts(network);
+    const [, admin] = await getAccounts(network); // refuses KYC_SIGNER_KEY_ADDRESS on a locked network
+    const expectedKey = getAddress(process.env.KYC_SIGNER_KEY_ADDRESS || KYC_KMS_ADDRESS);
     const adminAddress = await admin.getAddress();
     const allowList = new Contract(
         allowListAddr,
