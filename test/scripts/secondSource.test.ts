@@ -72,7 +72,8 @@ describe('the role events come from two independent RPCs (scripts/_utils/secondS
         assert.equal(waits.length, 3);
     });
     it('another chain at the pinned block fails; so does a second RPC that errors', async () => {
-        await assert.rejects(read({}, { hash: '0xother' }), /NOT ON THE SAME CHAIN/);
+        await assert.rejects(read({}, { hash: '0xother' }), /NOT ON THE SAME CHAIN[\s\S]*reorg[\s\S]*run it again first; if it repeats, one of the RPCs is wrong/);
+        await assert.rejects(read({}, { fail: 'up to a 10 block range' }), /Use another RPC \(BASE_CHECK_RPC_URL\)\. Test/);
         await assert.rejects(read({}, { fail: 'boom' }), /THE SECOND RPC FAILED.*boom/);
         await assert.rejects(read({}, { fail: 'rate limit' }), /Use another RPC \(BASE_CHECK_RPC_URL\)/);
     });
@@ -97,6 +98,13 @@ describe('the role events come from two independent RPCs (scripts/_utils/secondS
             it('refuses the host of the first RPC, also with another path, port or case', async () => {
                 await assert.rejects(open({}, DEFAULT_CHECK_RPC_URL), /must be another provider/);
                 await assert.rejects(open({ BASE_CHECK_RPC_URL: 'https://MAINNET.base.org:443/other' }), /must be another provider/);
+            });
+            it('refuses another host of the same provider; another provider passes', async () => {
+                for (const first of ['https://base.publicnode.com', 'https://BASE.PublicNode.com./x', 'https://publicnode.com'])
+                    await assert.rejects(open({}, first), /must be another provider[\s\S]*Set BASE_CHECK_RPC_URL/, first);
+                await assert.rejects(open({ BASE_CHECK_RPC_URL: SECOND }, 'https://8.8.8.8:8545'), /must be another provider/);
+                assert.ok((await open({}, 'https://gateway.tenderly.co/public/base')).r);
+                assert.ok((await open({ BASE_CHECK_RPC_URL: SECOND }, 'https://1.1.8.8')).r, 'IP addresses are compared whole');
             });
             it('holds it to the rules of the first: no local or private node, no stale node', async () => {
                 for (const url of [LOCAL, 'http://10.0.0.5:8545', 'nonsense'])

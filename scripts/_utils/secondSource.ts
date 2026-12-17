@@ -3,10 +3,11 @@
  * error (a backend that lags, or has gaps), and then a stranger's role grant is simply not there. So the same range is
  * read from a second RPC, on another host, and every event must be in both answers.
  *
- * What this does not cover: both RPCs leaving out the same event, or two hosts run by the same provider.
+ * What this does not cover: both RPCs leaving out the same event, or one provider behind two domains.
  */
 import { assertLockedRpc, assertLockedRpcUrl, RawProvider, rpcHost } from '../_config/lockedRpc';
 import { LogFilter, LogProvider, NotEnoughHistory, readEvents, waitForBlock } from './eventLogs';
+import { isIP } from 'net';
 import { isLocalNodeUrl } from './localNode';
 import { rpcTimeoutMs } from './rpcTimeout';
 
@@ -58,8 +59,14 @@ export class HttpReader implements ChainReader {
     }
 }
 
+/** What tells providers apart: the last two labels of the host name, or the whole IP address. */
+function providerOf(url: string | undefined): string {
+    const host = rpcHost(url);
+    return isIP(host) ? host : host.split('.').slice(-2).join('.');
+}
+
 /**
- * The second RPC, held to the same rules as the first (lockedRpc.ts) and on another host. undefined only in a fork
+ * The second RPC, held to the same rules as the first (lockedRpc.ts) and of another provider (providerOf). undefined only in a fork
  * rehearsal, where no second node has the fork's blocks: FORK_DEPLOYER set, the network URL on this machine, AND that node
  * says it is anvil (a local tunnel to a real node does not).
  */
@@ -79,10 +86,10 @@ export async function openSecondSource<R extends RawProvider>(
         return undefined;
     }
     const url = env.BASE_CHECK_RPC_URL || DEFAULT_CHECK_RPC_URL;
-    if (rpcHost(url) === rpcHost(firstUrl))
+    if (providerOf(url) === providerOf(firstUrl))
         throw new Error(
-            `The second RPC must be another provider, and both are on ${rpcHost(url)}. ` +
-                'Set BASE_CHECK_RPC_URL (or BASE_RPC_URL) to an RPC on another host.',
+            `The second RPC must be another provider, and ${rpcHost(firstUrl)} and ${rpcHost(url)} are both ${providerOf(url)}. ` +
+                'Set BASE_CHECK_RPC_URL (or BASE_RPC_URL) to an RPC of another provider.',
         );
     const reader = open(url);
     try {
@@ -94,7 +101,7 @@ export async function openSecondSource<R extends RawProvider>(
 }
 
 function secondFailed(e: unknown): Error {
-    if (e instanceof NotEnoughHistory) return new NotEnoughHistory(e.why, 'BASE_CHECK_RPC_URL');
+    if (e instanceof NotEnoughHistory) return new NotEnoughHistory(e.why, 'BASE_CHECK_RPC_URL', e.nodeLimit);
     return new Error(`THE SECOND RPC FAILED (BASE_CHECK_RPC_URL), so the events are not confirmed: ${(e as Error)?.message ?? e}`);
 }
 
@@ -120,7 +127,11 @@ export async function assertSameBlock(first: RawProvider, second: RawProvider, b
     const b = await waitForBlock(second, block, sleep).catch((e) => {
         throw secondFailed(e);
     });
-    if (a !== b) throw new Error(`THE TWO RPCS ARE NOT ON THE SAME CHAIN: block ${block} is ${a} on the first and ${b} on the second`);
+    if (a !== b)
+        throw new Error(
+            `THE TWO RPCS ARE NOT ON THE SAME CHAIN: block ${block} is ${a} on the first and ${b} on the second. ` +
+                'A reorg near the head can cause this too: run it again first; if it repeats, one of the RPCs is wrong.',
+        );
 }
 
 /** The events of the filter in [from, to] that both RPCs return. Any difference or failure throws. */

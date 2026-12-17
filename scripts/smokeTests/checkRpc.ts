@@ -12,7 +12,7 @@
  */
 import hre from 'hardhat';
 import { CHAIN_CONFIGS } from '../_config/chains';
-import { acceptedWindow, MAX_REQUESTS, NotEnoughHistory } from '../_utils/eventLogs';
+import { acceptedWindow, logChunk, MAX_REQUESTS, NotEnoughHistory } from '../_utils/eventLogs';
 import { assertSameBlock, assertSameEvents, ChainReader, HttpReader, openSecondSource } from '../_utils/secondSource';
 import { rpcHost } from '../_config/lockedRpc';
 import { getDeploymentFilePath } from '../_utils/deploymentFileFactory';
@@ -65,7 +65,7 @@ export async function checkRpc(
     print(`events:        come back: ${now.length} of the USDC token now, ${then.length} at block ${oldest}`);
     const requests = Math.ceil((HISTORY_DAYS * BLOCKS_PER_DAY) / window);
     print(`history:       ${HISTORY_DAYS} days back is served (${requests} requests to read it all)`);
-    if (requests > MAX_REQUESTS) throw new NotEnoughHistory(`at ${window} blocks per request, ${HISTORY_DAYS} days take ${requests} requests (limit ${MAX_REQUESTS}).`);
+    if (requests > MAX_REQUESTS) throw new NotEnoughHistory(`at ${window} blocks per request, ${HISTORY_DAYS} days take ${requests} requests (limit ${MAX_REQUESTS}).`, undefined, window < (i.chunk ?? logChunk()));
 }
 
 async function main() {

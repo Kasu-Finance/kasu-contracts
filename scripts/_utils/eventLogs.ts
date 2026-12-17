@@ -29,11 +29,14 @@ export class NotEnoughHistory extends Error {
     constructor(
         readonly why: string,
         rpcVariable = 'BASE_RPC_URL',
+        /** The node itself allows too few blocks per request, so another LOG_CHUNK cannot help. */
+        readonly nodeLimit = false,
     ) {
         super(
             `This RPC does not serve enough event history: ${why}\n` +
-                `Nothing was checked or submitted. Use another RPC (${rpcVariable}), or set LOG_CHUNK to the number of blocks it ` +
-                'allows per eth_getLogs. Test an RPC with scripts/smokeTests/checkRpc.ts.',
+                `Nothing was checked or submitted. Use another RPC (${rpcVariable})` +
+                (nodeLimit ? '. ' : ', or set LOG_CHUNK to the number of blocks it allows per eth_getLogs. ') +
+                'Test an RPC with scripts/smokeTests/checkRpc.ts.',
         );
         this.name = 'NotEnoughHistory';
     }
@@ -136,12 +139,12 @@ export async function readEvents<T>(
     for (let start = from; start <= to; ) {
         const needed = requests + (o.firstOnly ? 1 : Math.ceil((to - start + 1) / window));
         if (needed > MAX_REQUESTS)
-            throw new NotEnoughHistory(`at ${window} blocks per eth_getLogs, blocks ${from} to ${to} take more than ${MAX_REQUESTS} requests.`);
+            throw new NotEnoughHistory(`at ${window} blocks per eth_getLogs, blocks ${from} to ${to} take more than ${MAX_REQUESTS} requests.`, undefined, window < chunk);
         const end = Math.min(to, start + window - 1);
         const r = await ask(provider, { ...filter, fromBlock: start, toBlock: end }, o.sleep ?? wait);
         requests++;
         if (r.logs === undefined) {
-            if (end === start) throw new NotEnoughHistory(`it refuses even one block per eth_getLogs (${words(r.tooWide)}).`);
+            if (end === start) throw new NotEnoughHistory(`it refuses even one block per eth_getLogs (${words(r.tooWide)}).`, undefined, true);
             window = Math.floor((end - start + 1) / 2);
             windows.set(provider, window);
             continue;
@@ -160,6 +163,6 @@ export async function acceptedWindow<T>(provider: LogProvider<T>, filter: LogFil
     for (let window = chunk; ; window = Math.floor(window / 2)) {
         const r = await ask(provider, { ...filter, fromBlock: to - window + 1, toBlock: to }, sleep);
         if (r.logs !== undefined) return window;
-        if (window === 1) throw new NotEnoughHistory(`it refuses even one block per eth_getLogs (${words(r.tooWide)}).`);
+        if (window === 1) throw new NotEnoughHistory(`it refuses even one block per eth_getLogs (${words(r.tooWide)}).`, undefined, true);
     }
 }

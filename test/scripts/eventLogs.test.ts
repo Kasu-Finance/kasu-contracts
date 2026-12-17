@@ -4,6 +4,7 @@ import { checkRpc, RpcReader } from '../../scripts/smokeTests/checkRpc';
 
 const ADDRESS = '0xb0D7Eb2D5036fB85A231D0E243a5b723BA5D2868';
 const PLAIN = /does not serve enough event history[\s\S]*Use another RPC \(BASE_RPC_URL\), or set LOG_CHUNK/;
+const ONLY_ANOTHER = /does not serve enough event history(?![\s\S]*LOG_CHUNK)[\s\S]*Use another RPC \(BASE_RPC_URL\)\. Test/;
 const err = (message: string, extra: object = {}) => Object.assign(new Error(message), extra);
 const tooMany = () => err('Too Many Requests error received from mainnet.base.org', { code: -32005 });
 const limit10 = () => err('You can make eth_getLogs requests with up to a 10 block range.', { code: -32600 });
@@ -61,7 +62,8 @@ describe('reading events over public RPCs (scripts/_utils/eventLogs.ts)', () => 
         const n = node((f) => {
             if (f.toBlock - f.fromBlock + 1 > 10) throw limit10();
         });
-        await assert.rejects(read(n, 1, 10 * MAX_REQUESTS + 1), PLAIN);
+        await assert.rejects(read(n, 1, 10 * MAX_REQUESTS + 1), ONLY_ANOTHER);
+        await assert.rejects(read(node(), 1, 10 * MAX_REQUESTS + 1, { chunk: 10 }), PLAIN); // LOG_CHUNK is the limit here, not the node
         assert.ok(n.calls.length < 20);
     });
     it('a silent empty answer is a failure, never an empty result', async () => {
@@ -139,14 +141,14 @@ describe('reading events over public RPCs (scripts/_utils/eventLogs.ts)', () => 
         });
         it('fails on 429 forever, 10 blocks, no history, empty answers and another chain', async () => {
             await assert.rejects(run(node(() => { throw tooMany(); }).getLogs), PLAIN);
-            await assert.rejects(run(node((f) => { if (f.toBlock - f.fromBlock + 1 > 10) throw limit10(); }).getLogs), PLAIN);
+            await assert.rejects(run(node((f) => { if (f.toBlock - f.fromBlock + 1 > 10) throw limit10(); }).getLogs), ONLY_ANOTHER);
             await assert.rejects(run(node((f) => { if (f.fromBlock < HEAD - 100_000) throw err('Archive requests require a token'); }).getLogs), PLAIN);
             await assert.rejects(run(node(undefined, () => []).getLogs), PLAIN);
             await assert.rejects(run(node(undefined, (f) => (f.fromBlock < HEAD - 100_000 ? [] : [1])).getLogs), /empty list at block 68704000/);
             await assert.rejects(run(node().getLogs, 1n), /expected chain 8453/);
         });
         it('acceptedWindow halves to one block and then fails', async () => {
-            await assert.rejects(acceptedWindow(node(() => { throw limit10(); }), { address: ADDRESS }, 100, 8, sleep), PLAIN);
+            await assert.rejects(acceptedWindow(node(() => { throw limit10(); }), { address: ADDRESS }, 100, 8, sleep), ONLY_ANOTHER);
         });
     });
 });
