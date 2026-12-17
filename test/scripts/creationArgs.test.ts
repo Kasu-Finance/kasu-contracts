@@ -51,6 +51,20 @@ describe('constructor arguments from the creation transaction', () => {
         await assert.rejects(run(chain(`0x${CODE}${encoded}00`)), /unexpected constructor arguments/);
         await assert.rejects(run(chain(`0x${CODE}${encoded}`), 6000), /returned no event of/);
     });
+    it('a node that leaves the creation event out: an error, never arguments to submit', async () => {
+        const encoded = encode('UpgradeableBeacon', [IMPL, DEPLOYER]).slice(2);
+        const { reader } = chain(`0x${CODE}${encoded}`);
+        // the later upgrade is then the first event; its transaction created nothing, or (factory) something else
+        for (const contractAddress of [null, SAFE]) {
+            const gap: CreationReader = {
+                ...reader,
+                getLogs: async () => [{ transactionHash: '0xupgrade' }],
+                getTransaction: async () => ({ data: `0x${CODE}${encoded}` }),
+                getTransactionReceipt: async () => ({ contractAddress }),
+            };
+            await assert.rejects(creationArgs(gap, 'UpgradeableBeacon', PROXY, 100, CODE), /0xupgrade did not create it/);
+        }
+    });
     it('knows the creation code of both contracts, and picks them from the book by type', () => {
         const info = JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules/@openzeppelin/upgrades-core/artifacts/build-info-v5.json'), 'utf8'));
         for (const name of ['transparent/TransparentUpgradeableProxy.sol:TransparentUpgradeableProxy', 'beacon/UpgradeableBeacon.sol:UpgradeableBeacon'])

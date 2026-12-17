@@ -17,6 +17,7 @@ import * as context from '../../scripts/deploy/poolBatchContext';
 import * as lib from '../../scripts/deploy/poolBatchLib';
 import { buildPoolBatch } from '../../scripts/deploy/buildPoolBatch';
 import { GLOBAL_ROLE, poolRoleId } from '../../scripts/deploy/roleHolders';
+import * as source from '../../scripts/_utils/secondSource';
 import { checkPoolSetup } from '../../scripts/smokeTests/checkPoolSetup';
 import { main as deploy3 } from '../../scripts/deploy_3';
 
@@ -162,6 +163,7 @@ describe('the guards of the locked stacks are called', function () {
             it('the read-back reads the role events of the whole life of the stack, and fails when a read fails', async () => {
                 setup();
                 (book as lib.Book).startBlock = 100;
+                patch(source, 'openSecondSource', async () => undefined);
                 undo.push(() => delete (book as lib.Book).startBlock);
                 const asked: unknown[] = [];
                 patch(hre.ethers.provider, 'getBlockNumber', async () => 15_000);
@@ -201,7 +203,7 @@ describe('the guards of the locked stacks are called', function () {
                         .map((r): [string, string] => [poolRoleId(a('pool'), lib.ROLE[r.role]), r.account]),
                 ];
                 /** The whole read-back on a pool set up as planned, plus `extra` events; `held`: more roles the contract reports. */
-                const readBack = async (extra: [string, string, string][] = [], held: [string, string][] = []) => {
+                const readBack = async (extra: [string, string, string][] = [], held: [string, string][] = [], seen: { first?: boolean; second?: boolean } = {}) => {
                     setup();
                     patch(context, 'loadPoolBatchContext', () => ({
                         stack: { network, symbol: 'X', label: 'X', tokenForkTest: '' },
@@ -211,14 +213,34 @@ describe('the guards of the locked stacks are called', function () {
                         book: { ...book, startBlock: 100, LendingPoolFactory: { address: a('factory') } },
                         others: {},
                     }));
-                    const log = (name: string, role: string, who: string) => EVENTS.encodeEventLog(name, [role, who, a('sender')]);
-                    patch(hre.ethers.provider, 'getBlockNumber', async () => 200);
-                    patch(hre.ethers.provider, 'getLogs', async () => [
-                        ...planned.map(([role, who]) => log('RoleGranted', role, who)),
-                        ...extra.map(([name, role, who]) => log(name, role, who)),
-                    ]);
+                    const log = (name: string, role: string, who: string, index: number) => ({
+                        ...EVENTS.encodeEventLog(name, [role, who, a('sender')]),
+                        transactionHash: '0xt',
+                        index,
+                        logIndex: index,
+                    });
+                    const grants = planned.map(([role, who], i) => log('RoleGranted', role, who, i));
+                    const more = extra.map(([name, role, who], i) => log(name, role, who, 100 + i));
+                    const pinned: unknown[] = [];
+                    // the second RPC, behind fetch; `seen.x === false`: that node leaves `extra` out
+                    setEnv('BASE_CHECK_RPC_URL', 'https://8.8.8.8');
+                    const block = (tag: unknown) => ({ number: '0xc8', hash: `0xh${tag}`, timestamp: `0x${Math.round(Date.now() / 1000).toString(16)}` });
+                    patch(globalThis, 'fetch', async (_u: string, init: { body: string }) => {
+                        const { method, params } = JSON.parse(init.body);
+                        if (method === 'eth_getLogs') pinned.push(Number(params[0].toBlock));
+                        const result = method === 'eth_getLogs' ? [...grants, ...(seen.second === false ? [] : more)] : block(params[0]);
+                        return new Response(JSON.stringify({ result }));
+                    });
+                    patch(hre.network.provider, 'request', async (r: { params: unknown[] }) => block(r.params[0]));
+                    let head = 200;
+                    patch(hre.ethers.provider, 'getBlockNumber', async () => head++); // a second call would get another block
+                    patch(hre.ethers.provider, 'getLogs', async (f: { toBlock: number }) => {
+                        pinned.push(f.toBlock);
+                        return [...grants, ...(seen.first === false ? [] : more)];
+                    });
                     const has = new Set([...planned, ...held].map(([role, who]) => `${role}:${getAddress(who)}`));
-                    patch(hre.ethers.provider, 'call', async (tx: { data: string }) => {
+                    patch(hre.ethers.provider, 'call', async (tx: { data: string; blockTag?: unknown }) => {
+                        pinned.push(Number(tx.blockTag));
                         const call = CALLS.parseTransaction(tx)!;
                         const answers: Record<string, () => unknown> = {
                             name: () => 'Guard test',
@@ -236,6 +258,7 @@ describe('the guards of the locked stacks are called', function () {
                     process.exitCode = 0;
                     try {
                         await checkPoolSetup();
+                        assert.deepEqual([...new Set(pinned)], [200], 'a read at another block');
                         return { exit: process.exitCode, errors: errors.join('\n') };
                     } finally {
                         process.exitCode = before;
@@ -249,6 +272,13 @@ describe('the guards of the locked stacks are called', function () {
                     const r = await readBack([['RoleGranted', managerRole, a('stranger')]], [[managerRole, a('stranger')]]);
                     assert.equal(r.exit, 1);
                     assert.match(r.errors, new RegExp(`ROLE_POOL_MANAGER: extra holder ${a('stranger')}`));
+                });
+                it('fails when one of the two RPCs leaves the stranger out', async () => {
+                    const stranger: [string, string, string][] = [['RoleGranted', managerRole, a('stranger')]];
+                    await assert.rejects(readBack(stranger, [], { first: false }), /THE TWO RPCS DISAGREE/);
+                    for (const u of undo.reverse()) u();
+                    undo = [];
+                    await assert.rejects(readBack(stranger, [], { second: false }), /THE TWO RPCS DISAGREE/);
                 });
                 it('fails when the contract contradicts the events: the node left a grant out', async () => {
                     const gone: [string, string, string][] = [

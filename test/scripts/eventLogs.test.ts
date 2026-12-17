@@ -121,6 +121,7 @@ describe('reading events over public RPCs (scripts/_utils/eventLogs.ts)', () => 
         const run = async (getLogs: (f: F) => Promise<unknown>, chainId = 8453n) => {
             const lines: string[] = [];
             const provider = {
+                request: async () => assert.fail('not used'),
                 getLogs,
                 getNetwork: async () => ({ chainId }),
                 getBlock: async () => ({ number: HEAD, timestamp: 1_000 }),
@@ -141,6 +142,7 @@ describe('reading events over public RPCs (scripts/_utils/eventLogs.ts)', () => 
             await assert.rejects(run(node((f) => { if (f.toBlock - f.fromBlock + 1 > 10) throw limit10(); }).getLogs), PLAIN);
             await assert.rejects(run(node((f) => { if (f.fromBlock < HEAD - 100_000) throw err('Archive requests require a token'); }).getLogs), PLAIN);
             await assert.rejects(run(node(undefined, () => []).getLogs), PLAIN);
+            await assert.rejects(run(node(undefined, (f) => (f.fromBlock < HEAD - 100_000 ? [] : [1])).getLogs), /empty list at block 68704000/);
             await assert.rejects(run(node().getLogs, 1n), /expected chain 8453/);
         });
         it('acceptedWindow halves to one block and then fails', async () => {

@@ -141,6 +141,7 @@ const ALLOWED: Record<string, string> = {
     ETHERSCAN_API_KEY: 'explorer verification',
     BEACON_PROXY_ADDRESSES: 'explorer verification',
     BASE_RPC_URL: 'which node; checked by lockedRpc.ts',
+    BASE_CHECK_RPC_URL: 'second node of the pool check; checked by lockedRpc.ts and secondSource.ts',
     XDC_RPC_URL: 'another chain',
     PLUME_RPC_URL: 'another chain',
     BATCH: 'which batch to build',
@@ -266,6 +267,11 @@ const OPAQUE_ALLOWED: Record<string, Record<string, string>> = {
     'scripts/_utils/env.ts': { 'process.env[name]': LITERAL_CALLS, 'requireEnv(name)': LITERAL_CALLS },
     'scripts/_utils/eventLogs.ts': DEFAULT_PARAM,
     'scripts/_utils/forkPools.ts': DEFAULT_PARAM,
+    'scripts/_utils/secondSource.ts': {
+        ...DEFAULT_PARAM,
+        'assertLockedRpc(network, url, reader, env)': 'the RPC check itself, for the second node',
+        'assertLockedRpcUrl(network, firstUrl, env)': 'the RPC check itself, before a fork rehearsal skips the second node',
+    },
     'scripts/_utils/localNode.ts': DEFAULT_PARAM,
     'scripts/_utils/networkEnv.ts': {
         ...DEFAULT_PARAM,

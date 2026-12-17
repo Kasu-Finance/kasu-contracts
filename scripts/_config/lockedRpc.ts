@@ -50,6 +50,9 @@ function hostname(url: string | undefined): string {
     }
 }
 
+/** Host of an RPC URL for messages and comparisons; '' when it does not parse. */
+export const rpcHost = hostname;
+
 export function isPrivateHost(host: string): boolean {
     if (isIP(host)) return isPrivateAddress(host);
     return !host.includes('.') || /\.(localhost|local|lan|internal|home|home\.arpa)$/.test(host);

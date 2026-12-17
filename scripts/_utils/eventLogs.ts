@@ -6,8 +6,11 @@
  *   - the window starts at LOG_CHUNK (default 10,000 blocks) and is halved whenever the node calls it too wide; the
  *     smaller window is kept for the next reads from the same provider;
  *   - a rate limit, or a node a few blocks behind, is waited out a bounded number of times;
- *   - every block of the range is read exactly once, or the read fails. No events at all is a failure too: the contracts
- *     read here always have some, so an empty answer means the node left them out.
+ *   - every block of the range is asked for exactly once, or the read fails. No events in the whole range is a failure
+ *     too: the contracts read here always have some.
+ *
+ * NOT detected here: a node that answers one window with too few events, or none, without an error. The role check
+ * therefore compares two RPCs (secondSource.ts); creationArgs.ts checks the transaction it finds.
  */
 import { isRangeLimitError } from '../recovery/k1/logWindows';
 
@@ -23,10 +26,13 @@ type Sleep = (ms: number) => Promise<unknown>;
 
 /** This RPC cannot give the events. The message is for the operator. */
 export class NotEnoughHistory extends Error {
-    constructor(why: string) {
+    constructor(
+        readonly why: string,
+        rpcVariable = 'BASE_RPC_URL',
+    ) {
         super(
             `This RPC does not serve enough event history: ${why}\n` +
-                'Nothing was checked or submitted. Use another RPC (BASE_RPC_URL), or set LOG_CHUNK to the number of blocks it ' +
+                `Nothing was checked or submitted. Use another RPC (${rpcVariable}), or set LOG_CHUNK to the number of blocks it ` +
                 'allows per eth_getLogs. Test an RPC with scripts/smokeTests/checkRpc.ts.',
         );
         this.name = 'NotEnoughHistory';
@@ -73,6 +79,21 @@ export function logChunk(env: NodeJS.ProcessEnv = process.env): number {
     return chunk;
 }
 
+/** Hash of the block, waiting a bounded time for a node that does not have it yet. */
+export async function waitForBlock(
+    node: { request(a: { method: string; params?: unknown[] }): Promise<unknown> },
+    block: number,
+    sleep: Sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<string> {
+    for (let attempt = 0; ; attempt++) {
+        const b = (await node.request({ method: 'eth_getBlockByNumber', params: [`0x${block.toString(16)}`, false] })) as { hash?: string } | null;
+        if (b?.hash) return b.hash.toLowerCase();
+        if (attempt === WAITS_MS.length) throw new Error(`the node has not reached block ${block} after ${attempt + 1} attempts`);
+        console.log(`  the node does not have block ${block} yet, next attempt in ${WAITS_MS[attempt] / 1000} s`);
+        await sleep(WAITS_MS[attempt]);
+    }
+}
+
 const windows = new WeakMap<object, number>();
 const wait: Sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -97,8 +118,9 @@ async function ask<T>(provider: LogProvider<T>, f: LogFilter & { fromBlock: numb
 }
 
 /**
- * All events of the filter in [from, to], in block order; with `firstOnly`, up to the end of the first window that has any.
- * Throws NotEnoughHistory when the RPC cannot serve that, and any other error unchanged. Never returns a partial list.
+ * All events of the filter in [from, to], in the order the node gives them; with `firstOnly`, up to the end of the first window that has any.
+ * Throws NotEnoughHistory when the RPC refuses any part of it or returns nothing at all, and any other error unchanged.
+ * The list is what this one node answered: see the note on silent gaps at the top.
  */
 export async function readEvents<T>(
     provider: LogProvider<T>,

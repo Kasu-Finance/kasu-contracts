@@ -47,16 +47,16 @@ export function loadPoolBatchContext(network: string, only?: string): PoolBatchC
 /**
  * Throws unless the book's LendingPoolManager and KasuController are, on chain, one stack lending this stack's token.
  * This is what keeps the sibling stack out when its address book is not in the checkout (not deployed, or deployed and
- * not committed yet).
+ * not committed yet). `blockTag`: the block to read at (default latest).
  */
-export async function assertStackIdentity(provider: Provider, ctx: PoolBatchContext): Promise<void> {
+export async function assertStackIdentity(provider: Provider, ctx: PoolBatchContext, blockTag?: number): Promise<void> {
     const { network } = ctx.stack;
     const lpm = bookAddress(ctx.book, 'LendingPoolManager');
-    const implementation = getAddress('0x' + (await provider.getStorage(lpm, IMPLEMENTATION_SLOT)).slice(26));
+    const implementation = getAddress('0x' + (await provider.getStorage(lpm, IMPLEMENTATION_SLOT, blockTag)).slice(26));
     const problems = checkStackIdentity(network, ctx.book, {
         asset: CHAIN_CONFIGS[network].usdcAddress, // never an env override
-        managerController: await new Contract(lpm, ['function kasuController() view returns (address)'], provider).kasuController(),
-        managerCode: await provider.getCode(implementation),
+        managerController: await new Contract(lpm, ['function kasuController() view returns (address)'], provider).kasuController({ blockTag }),
+        managerCode: await provider.getCode(implementation, blockTag),
     });
     if (problems.length > 0) throw new Error(`the ${network} address book is not the ${ctx.stack.label} stack:\n  - ${problems.join('\n  - ')}`);
 }
