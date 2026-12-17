@@ -3,7 +3,7 @@
  * own KasuController from its address book (proved on chain to be the stack's): hasLendingPoolRole for every expected
  * grant (pool admin Safe: ROLE_POOL_ADMIN, ROLE_POOL_CLEARING_MANAGER; pool manager Safe: ROLE_POOL_MANAGER,
  * ROLE_POOL_FUNDS_MANAGER), and no other holder of a pool role or a global role, from the controller's events since the
- * stack's deployment (LOG_CHUNK: blocks per eth_getLogs, default 10000; a failed or incomplete read fails the check);
+ * stack's deployment (scripts/_utils/eventLogs.ts; a failed or incomplete read fails the check);
  * on the pool: everything batch A set (draw recipient, tranche ratios, rates and limits, ...); on FixedTermDeposit: the
  * config count moved by exactly the plan's configs (the count before comes from <network>-batch-C.counts.json, else
  * 0), each config's tranche, rate, lock and whitelist flag, and every allowlist entry. Also requires the pool in
@@ -21,7 +21,7 @@ import { bookAddress, checkPoolState, expectedPoolRoles, PoolConfigState, PoolSt
 import { poolsToCheck } from '../_utils/forkPools';
 import { assertStackIdentity, loadPoolBatchContext, PoolBatchContext } from '../deploy/poolBatchContext';
 import { checkRoleHolders, ExpectedHolder, GLOBAL_ROLE, poolRoleId, replayRoles } from '../deploy/roleHolders';
-import { getLogsInWindows } from '../recovery/k1/logWindows';
+import { readEvents } from '../_utils/eventLogs';
 
 const POOL_ABI = [
     'function name() view returns (string)',
@@ -49,12 +49,8 @@ async function checkHolders(ctx: PoolBatchContext, controller: string): Promise<
     const startBlock = Number(book.startBlock);
     if (!(startBlock > 0)) throw new Error(`no startBlock in the ${ctx.stack.network} address book: cannot read the role events`);
     const latest = await hre.ethers.provider.getBlockNumber();
-    const logs = await getLogsInWindows(
-        (fromBlock, toBlock) => hre.ethers.provider.getLogs({ address: controller, fromBlock, toBlock }),
-        startBlock + 1, // the book's startBlock is the head before deploy_1's first transaction
-        latest,
-        Number(process.env.LOG_CHUNK ?? 10_000),
-    );
+    // the book's startBlock is the head before deploy_1's first transaction
+    const logs = await readEvents(hre.ethers.provider, { address: controller }, startBlock + 1, latest);
     const pools = ctx.plan.pools.flatMap((p) => (p.address ? [getAddress(p.address)] : []));
     const entries = replayRoles(logs, pools);
     const expected: ExpectedHolder[] = [

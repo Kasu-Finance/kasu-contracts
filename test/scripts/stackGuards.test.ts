@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { getAddress, keccak256, toUtf8Bytes, Wallet } from 'ethers';
+import { getAddress, Interface, keccak256, toUtf8Bytes, Wallet } from 'ethers';
 import hre from 'hardhat';
 import { CHAIN_CONFIGS } from '../../scripts/_config/chains';
 import * as accounts from '../../scripts/_modules/getAccounts';
@@ -16,6 +16,7 @@ import * as networkEnv from '../../scripts/_utils/networkEnv';
 import * as context from '../../scripts/deploy/poolBatchContext';
 import * as lib from '../../scripts/deploy/poolBatchLib';
 import { buildPoolBatch } from '../../scripts/deploy/buildPoolBatch';
+import { GLOBAL_ROLE, poolRoleId } from '../../scripts/deploy/roleHolders';
 import { checkPoolSetup } from '../../scripts/smokeTests/checkPoolSetup';
 import { main as deploy3 } from '../../scripts/deploy_3';
 
@@ -166,14 +167,101 @@ describe('the guards of the locked stacks are called', function () {
                 patch(hre.ethers.provider, 'getBlockNumber', async () => 15_000);
                 patch(hre.ethers.provider, 'getLogs', async (f: { address: string; fromBlock: number; toBlock: number; topics?: unknown }) => {
                     asked.push([f.address, f.fromBlock, f.toBlock, f.topics]);
-                    if (f.fromBlock > 101) throw new Error('Too Many Requests');
+                    if (f.fromBlock > 101) throw new Error('connection reset');
                     return [];
                 });
-                await assert.rejects(checkPoolSetup(), /Too Many Requests/);
+                await assert.rejects(checkPoolSetup(), /connection reset/);
                 assert.deepEqual(asked, [
                     [a('controller'), 101, 10_100, undefined],
                     [a('controller'), 10_101, 15_000, undefined],
                 ]);
+            });
+            describe('the read-back uses what the events say', () => {
+                const EVENTS = new Interface([
+                    'event RoleGranted(bytes32 indexed role, address indexed account, address indexed sender)',
+                    'event RoleRevoked(bytes32 indexed role, address indexed account, address indexed sender)',
+                ]);
+                const CALLS = new Interface([
+                    'function name() view returns (string)',
+                    'function symbol() view returns (string)',
+                    'function poolConfiguration() view returns (((uint256,uint256,uint256,uint256)[], address, uint256, uint256, uint256, uint256))',
+                    'function hasLendingPoolRole(address,bytes32,address) view returns (bool)',
+                    'function hasRole(bytes32,address) view returns (bool)',
+                    'function lendingPoolFixedTermDepositConfigCount(address) view returns (uint256)',
+                ]);
+                const c = CHAIN_CONFIGS[network];
+                const managerRole = poolRoleId(a('pool'), lib.ROLE.ROLE_POOL_MANAGER);
+                const planned: [string, string][] = [
+                    [GLOBAL_ROLE.ROLE_KASU_ADMIN, c.kasuMultisig],
+                    [GLOBAL_ROLE.ROLE_LENDING_POOL_FACTORY, a('factory')],
+                    [GLOBAL_ROLE.ROLE_LENDING_POOL_CREATOR, c.poolAdminMultisig],
+                    [GLOBAL_ROLE.ROLE_PROTOCOL_FEE_CLAIMER, c.protocolFeeClaimer],
+                    ...lib
+                        .expectedPoolRoles({ poolAdmin: c.poolAdminMultisig, poolManager: c.poolManagerMultisig })
+                        .map((r): [string, string] => [poolRoleId(a('pool'), lib.ROLE[r.role]), r.account]),
+                ];
+                /** The whole read-back on a pool set up as planned, plus `extra` events; `held`: more roles the contract reports. */
+                const readBack = async (extra: [string, string, string][] = [], held: [string, string][] = []) => {
+                    setup();
+                    patch(context, 'loadPoolBatchContext', () => ({
+                        stack: { network, symbol: 'X', label: 'X', tokenForkTest: '' },
+                        cfg: { ...c, lendingPoolAddresses: [a('pool')] },
+                        safes: { poolAdmin: c.poolAdminMultisig, poolManager: c.poolManagerMultisig },
+                        plan,
+                        book: { ...book, startBlock: 100, LendingPoolFactory: { address: a('factory') } },
+                        others: {},
+                    }));
+                    const log = (name: string, role: string, who: string) => EVENTS.encodeEventLog(name, [role, who, a('sender')]);
+                    patch(hre.ethers.provider, 'getBlockNumber', async () => 200);
+                    patch(hre.ethers.provider, 'getLogs', async () => [
+                        ...planned.map(([role, who]) => log('RoleGranted', role, who)),
+                        ...extra.map(([name, role, who]) => log(name, role, who)),
+                    ]);
+                    const has = new Set([...planned, ...held].map(([role, who]) => `${role}:${getAddress(who)}`));
+                    patch(hre.ethers.provider, 'call', async (tx: { data: string }) => {
+                        const call = CALLS.parseTransaction(tx)!;
+                        const answers: Record<string, () => unknown> = {
+                            name: () => 'Guard test',
+                            symbol: () => 'GT',
+                            poolConfiguration: () => [[[10000, 1, 1, 2]], a('borrower'), 0, 0, 0, 0],
+                            hasLendingPoolRole: () => true,
+                            hasRole: () => has.has(`${call.args[0]}:${call.args[1]}`),
+                            lendingPoolFixedTermDepositConfigCount: () => 0,
+                        };
+                        return CALLS.encodeFunctionResult(call.name, [answers[call.name]()]);
+                    });
+                    const errors: string[] = [];
+                    patch(console, 'error', (x: string) => void errors.push(x));
+                    const before = process.exitCode;
+                    process.exitCode = 0;
+                    try {
+                        await checkPoolSetup();
+                        return { exit: process.exitCode, errors: errors.join('\n') };
+                    } finally {
+                        process.exitCode = before;
+                    }
+                };
+
+                it('passes with the planned holders', async () => {
+                    assert.deepEqual(await readBack(), { exit: 0, errors: '' });
+                });
+                it('fails on a holder nobody planned', async () => {
+                    const r = await readBack([['RoleGranted', managerRole, a('stranger')]], [[managerRole, a('stranger')]]);
+                    assert.equal(r.exit, 1);
+                    assert.match(r.errors, new RegExp(`ROLE_POOL_MANAGER: extra holder ${a('stranger')}`));
+                });
+                it('fails when the contract contradicts the events: the node left a grant out', async () => {
+                    const gone: [string, string, string][] = [
+                        ['RoleGranted', managerRole, a('stranger')],
+                        ['RoleRevoked', managerRole, a('stranger')],
+                    ];
+                    assert.equal((await readBack(gone)).exit, 0);
+                    for (const u of undo.reverse()) u();
+                    undo = [];
+                    const r = await readBack(gone, [[managerRole, a('stranger')]]);
+                    assert.equal(r.exit, 1);
+                    assert.match(r.errors, /incomplete event read: .* the contract says otherwise/);
+                });
             });
             it('the read-back stops when the book is not this stack', async () => {
                 setup();

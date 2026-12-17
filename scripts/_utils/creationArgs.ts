@@ -4,9 +4,9 @@
  * `initialize` in its constructor has that call in its arguments. Reads only.
  */
 import { AbiCoder, getAddress, id } from 'ethers';
+import { readEvents } from './eventLogs';
 
 const UPGRADED = id('Upgraded(address)');
-const WINDOW = 2_000;
 
 /** Constructor of the two OpenZeppelin contracts, as the upgrades plugin deploys them. */
 export const CONSTRUCTOR = {
@@ -17,7 +17,7 @@ export type CreatedKind = keyof typeof CONSTRUCTOR;
 
 export type CreationReader = {
     getBlockNumber(): Promise<number>;
-    getLogs(f: { address: string; topics: string[]; fromBlock: number; toBlock: number }): Promise<readonly { transactionHash: string }[]>;
+    getLogs(f: { address: string; topics?: string[]; fromBlock: number; toBlock: number }): Promise<readonly { transactionHash: string }[]>;
     getTransaction(hash: string): Promise<{ data: string } | null>;
     getTransactionReceipt(hash: string): Promise<{ contractAddress: string | null } | null>;
 };
@@ -37,12 +37,8 @@ export async function creationArgs(
     creationCode: string,
 ): Promise<CreationArgs> {
     const latest = await reader.getBlockNumber();
-    let hash: string | undefined;
-    for (let from = startBlock + 1; from <= latest && !hash; from += WINDOW) {
-        const logs = await reader.getLogs({ address, topics: [UPGRADED], fromBlock: from, toBlock: Math.min(latest, from + WINDOW - 1) });
-        hash = logs[0]?.transactionHash;
-    }
-    if (!hash) throw new Error(`${address}: no Upgraded event after block ${startBlock}`);
+    const [first] = await readEvents(reader, { address, topics: [UPGRADED] }, startBlock + 1, latest, { firstOnly: true });
+    const hash = first.transactionHash;
     const receipt = await reader.getTransactionReceipt(hash);
     if (!receipt?.contractAddress || getAddress(receipt.contractAddress) !== getAddress(address))
         throw new Error(`${address}: ${hash} did not create it`);

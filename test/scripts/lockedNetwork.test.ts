@@ -190,6 +190,7 @@ const ENTRY_POINTS = [
     'smokeTests/validateDeploymentComplete',
     'smokeTests/checkPoolSetup',
     'smokeTests/checkEurcPoolSetup',
+    'smokeTests/checkRpc',
 ]
     .map((f) => path.join(ROOT, 'scripts', `${f}.ts`))
     .concat(path.join(ROOT, 'hardhat.config.ts'));
@@ -263,6 +264,7 @@ const OPAQUE_ALLOWED: Record<string, Record<string, string>> = {
     'scripts/_config/lockedNetwork.ts': { ...DEFAULT_PARAM, 'env[v]': 'the refusal, over REFUSED_VARS and FIXED_VARS' },
     'scripts/_config/lockedRpc.ts': { ...DEFAULT_PARAM, 'assertLockedRpcUrl(network, url, env)': 'hands it to the URL check, which reads env.FORK_DEPLOYER' },
     'scripts/_utils/env.ts': { 'process.env[name]': LITERAL_CALLS, 'requireEnv(name)': LITERAL_CALLS },
+    'scripts/_utils/eventLogs.ts': DEFAULT_PARAM,
     'scripts/_utils/forkPools.ts': DEFAULT_PARAM,
     'scripts/_utils/localNode.ts': DEFAULT_PARAM,
     'scripts/_utils/networkEnv.ts': {

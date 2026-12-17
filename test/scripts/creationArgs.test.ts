@@ -34,7 +34,7 @@ describe('constructor arguments from the creation transaction', () => {
         const r = await creationArgs(reader, 'TransparentUpgradeableProxy', PROXY, 100, CODE);
         assert.equal(r.encoded, encoded.slice(2));
         assert.deepEqual(r.values, [IMPL, DEPLOYER, init]);
-        assert.deepEqual(windows, [[101, 2100], [2101, 4100], [4101, 6100]]);
+        assert.deepEqual(windows, [[101, 9000]]);
         assert.match(describeArgs('TransparentUpgradeableProxy', r).join('\n'), /init data: 0x8129fc1c, 4 bytes/);
     });
     it('beacon: implementation and first owner', async () => {
@@ -49,7 +49,7 @@ describe('constructor arguments from the creation transaction', () => {
         await assert.rejects(run(chain(`0x${CODE}${encoded}`, SAFE)), /did not create it/);
         await assert.rejects(run(chain(`0x6001${encoded}`)), /not created with/);
         await assert.rejects(run(chain(`0x${CODE}${encoded}00`)), /unexpected constructor arguments/);
-        await assert.rejects(run(chain(`0x${CODE}${encoded}`), 6000), /no Upgraded event/);
+        await assert.rejects(run(chain(`0x${CODE}${encoded}`), 6000), /returned no event of/);
     });
     it('knows the creation code of both contracts, and picks them from the book by type', () => {
         const info = JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules/@openzeppelin/upgrades-core/artifacts/build-info-v5.json'), 'utf8'));
