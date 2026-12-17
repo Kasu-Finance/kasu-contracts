@@ -18,6 +18,7 @@
 import fs from 'fs';
 import { Signer } from 'ethers';
 import hre from 'hardhat';
+import { getAccounts } from '../_modules/getAccounts';
 import { EXPECTED_KASU_ADDRESS } from '../_utils/kasuCreate3';
 import { fail } from '../recovery/k1/chainReads';
 import {
@@ -113,13 +114,14 @@ async function main() {
     const network = hre.network.name;
     // rehearsal only: an account the local fork node has unlocked, signed by the node itself (hardhat's provider only
     // signs for the configured keys); refused unless the network URL is a local node. The real run uses the configured
-    // deployer.
+    // deployer, through getAccounts: on base-eurc and base-usdt that runs the deployer guard (a rehearsal there sets
+    // FORK_DEPLOYER, ROLLOUT_FORK_DEPLOYER is refused).
     const forkDeployer = process.env.ROLLOUT_FORK_DEPLOYER;
     const signer = forkDeployer
         ? await new ethers.JsonRpcProvider(localNodeUrl()).getSigner(
               forkDeployer,
           )
-        : (await ethers.getSigners())[0] ?? fail('no deployer account');
+        : (await getAccounts(network))[0] ?? fail('no deployer account');
     if (process.env.ROLLOUT_PRICE_FIX === '1') return deployPriceFix(signer);
     const deployment =
         DEPLOYMENTS[network] ?? fail(`no upgrade batch for ${network}`);

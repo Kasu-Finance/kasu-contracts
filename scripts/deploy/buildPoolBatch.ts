@@ -88,6 +88,12 @@ export async function buildPoolBatch(only?: string) {
     console.log(`  every to = ${allowed.join(', ')} (from the ${stack.network} book)`);
     console.log(`  ${stack.symbol} KasuController (book): ${controller}`);
     console.log(`  ${stack.symbol} LendingPoolManager (book): ${lpm}`);
+    if (batch === 'A') {
+        console.log('\n  DRAW RECIPIENTS: pool funds drawn for the borrower go here. Nothing can check them but you, against');
+        console.log('  the signed facility documents:');
+        for (const p of plan.pools) console.log(`    >>> ${getAddress(p.drawRecipient)}  ${p.poolName} (${p.poolSymbol})`);
+        console.log('');
+    }
     if (batch === 'C') console.log(`  fixed-term config counts before: ${JSON.stringify(extra)}`);
     console.log(`  written: ${path.relative(process.cwd(), out)}`);
 }

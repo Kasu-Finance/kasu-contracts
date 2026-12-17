@@ -1,4 +1,4 @@
-import { extendEnvironment, HardhatUserConfig, subtask } from 'hardhat/config';
+import { extendEnvironment, extendProvider, HardhatUserConfig, subtask } from 'hardhat/config';
 import '@nomicfoundation/hardhat-toolbox';
 import '@nomicfoundation/hardhat-foundry';
 import path from 'path';
@@ -11,6 +11,7 @@ import * as dotenv from 'dotenv';
 import { rpcTimeoutMs } from './scripts/_utils/rpcTimeout';
 import { hardhatNetworkAccounts, loadNetworkEnvNonSigner } from './scripts/_utils/networkEnv';
 import { assertLockedNetworkClean } from './scripts/_config/chains';
+import { assertLockedRpc, assertLockedRpcUrl } from './scripts/_config/lockedRpc';
 
 // Load generic .env file for shared config (ETHERSCAN_API_KEY, etc.)
 dotenv.config({ path: path.join(__dirname, 'scripts', '_env', '.env') });
@@ -22,8 +23,17 @@ function getNetworkAccounts(networkName: string): string[] {
     return hardhatNetworkAccounts(networkName);
 }
 
-// Every command on a locked network (base-eurc, base-usdt) stops here when the environment overrides chains.ts.
-extendEnvironment((hre) => assertLockedNetworkClean(hre.network.name));
+// Every command on a locked network (base-eurc, base-usdt) stops here when the environment overrides chains.ts, or when
+// the RPC is a local or private node outside a fork rehearsal.
+extendEnvironment((hre) => {
+    assertLockedNetworkClean(hre.network.name);
+    assertLockedRpcUrl(hre.network.name, (hre.network.config as { url?: string }).url);
+});
+// Runs before the first request of every script; when it throws, every request of that script fails.
+extendProvider(async (provider, hardhatConfig, network) => {
+    await assertLockedRpc(network, (hardhatConfig.networks[network] as { url?: string }).url, provider);
+    return provider;
+});
 
 subtask(TASK_COMPILE_SOLIDITY_GET_SOURCE_PATHS).setAction(
     async (_, hre, runSuper) => {

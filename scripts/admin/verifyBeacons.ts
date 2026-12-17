@@ -10,11 +10,19 @@
  *
  * The script reads beacon addresses from .openzeppelin/{network}-addresses.json
  * and verifies them using the Standard JSON Input from @openzeppelin/upgrades-core.
+ *
+ * base-eurc and base-usdt: the constructor arguments come from each beacon's creation transaction (the owner today is
+ * the Kasu Safe, not the one it was created with). DRY_RUN=true prints the arguments and submits nothing (any network).
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 import hre from 'hardhat';
+import { getDeploymentFilePath } from '../_utils/deploymentFileFactory';
+import { CHAIN_CONFIGS as KASU_CHAINS } from '../_config/chains';
+import { bookEntries, creationArgs, creationCodeOf, describeArgs } from '../_utils/creationArgs';
+
+const BEACON_CONTRACT_NAME = '@openzeppelin/contracts/proxy/beacon/UpgradeableBeacon.sol:UpgradeableBeacon';
 
 // Chain configurations for Etherscan V2 API
 const CHAIN_CONFIGS: Record<number, { apiUrl: string; name: string }> = {
@@ -27,6 +35,8 @@ interface BeaconInfo {
     name: string;
     beacon: string;
     implementation: string;
+    /** Locked networks: read from the creation transaction. */
+    constructorArgs?: string;
 }
 
 // ABI-encode constructor args for UpgradeableBeacon(address implementation, address initialOwner)
@@ -102,6 +112,19 @@ async function getBeaconsFromDeployment(network: string): Promise<{ beacons: Bea
     }
 
     return { beacons, deployer };
+}
+
+/** base-eurc, base-usdt: implementation and owner as the beacon was created. */
+async function getBeaconsFromCreation(network: string, buildInfo: any): Promise<BeaconInfo[]> {
+    const book = JSON.parse(fs.readFileSync(getDeploymentFilePath(network).filePath, 'utf-8'));
+    const code = creationCodeOf(buildInfo, BEACON_CONTRACT_NAME);
+    const beacons: BeaconInfo[] = [];
+    for (const e of bookEntries(book, 'BeaconProxy')) {
+        const args = await creationArgs(hre.ethers.provider, 'UpgradeableBeacon', e.address, book.startBlock, code);
+        console.log([`${e.name} beacon ${e.address}`, ...describeArgs('UpgradeableBeacon', args)].join('\n'));
+        beacons.push({ name: e.name, beacon: e.address, implementation: args.values[0], constructorArgs: args.encoded });
+    }
+    return beacons;
 }
 
 async function checkVerificationStatus(apiUrl: string, apiKey: string, guid: string): Promise<{ status: string; result: string }> {
@@ -272,15 +295,27 @@ async function main() {
     console.log(`Loaded upgrades-core build info (${beaconCompilerVersion}) for UpgradeableBeacon\n`);
 
     // Get beacons from deployment file
-    const { beacons, deployer } = await getBeaconsFromDeployment(network);
-    console.log(`Found ${beacons.length} beacon contracts to verify`);
-    console.log(`Deployer (initialOwner): ${deployer}\n`);
+    let beacons: BeaconInfo[];
+    let deployer = '';
+    if (KASU_CHAINS[network]?.expectedDeployer) {
+        beacons = await getBeaconsFromCreation(network, upgradesCoreBuildInfo);
+        console.log(`Found ${beacons.length} beacon contracts to verify\n`);
+    } else {
+        ({ beacons, deployer } = await getBeaconsFromDeployment(network));
+        console.log(`Found ${beacons.length} beacon contracts to verify`);
+        console.log(`Deployer (initialOwner): ${deployer}\n`);
+    }
+    if (process.env.DRY_RUN === 'true') {
+        for (const b of beacons) console.log(`${b.name} ${b.beacon} ${b.constructorArgs ?? encodeBeaconConstructorArgs(b.implementation, deployer)}`);
+        console.log(`\nDRY RUN: ${beacons.length} beacons, nothing submitted (BEACON_PROXY_ADDRESSES is not read)`);
+        return;
+    }
 
     const results: { name: string; address: string; success: boolean; error?: string }[] = [];
 
     // 1. Verify UpgradeableBeacon contracts
     console.log('=== Verifying UpgradeableBeacon contracts ===\n');
-    for (const { name, beacon, implementation } of beacons) {
+    for (const { name, beacon, implementation, constructorArgs: created } of beacons) {
         console.log(`Verifying ${name} beacon: ${beacon}`);
         console.log(`  Implementation: ${implementation}`);
 
@@ -290,7 +325,7 @@ async function main() {
             continue;
         }
 
-        const constructorArgs = encodeBeaconConstructorArgs(implementation, deployer);
+        const constructorArgs = created ?? encodeBeaconConstructorArgs(implementation, deployer);
 
         try {
             const guid = await verifyContract(
@@ -298,7 +333,7 @@ async function main() {
                 apiKey,
                 chainId,
                 beacon,
-                '@openzeppelin/contracts/proxy/beacon/UpgradeableBeacon.sol:UpgradeableBeacon',
+                BEACON_CONTRACT_NAME,
                 constructorArgs,
                 beaconStandardJsonInput,
                 beaconCompilerVersion,
@@ -459,4 +494,7 @@ async function main() {
     }
 }
 
-main().catch(console.error);
+main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+});

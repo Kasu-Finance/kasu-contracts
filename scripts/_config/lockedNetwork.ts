@@ -44,6 +44,9 @@ export const REFUSED_VARS = [
     'ACCOUNT_ADDRESS',
     // signs without the deployer guard (deployKasuToken, fork only); a rehearsal here uses FORK_DEPLOYER
     'KASU_FORK_IMPERSONATE',
+    'ROLLOUT_FORK_DEPLOYER', // the same in deployImplementations
+    // the upgrades plugin would read and write its manifest elsewhere, so .openzeppelin/base.json would miss the stack
+    'MANIFEST_DEFAULT_DIR',
 ] as const;
 
 type LockedSettings = { deploymentMode: string; isTestnet: boolean; kasuMultisig: string };

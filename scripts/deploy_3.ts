@@ -55,7 +55,7 @@ const PROXY_CONTRACTS = [
 // Beacon contracts
 const BEACON_CONTRACTS = ['LendingPool', 'PendingPool', 'LendingPoolTranche'];
 
-async function main() {
+export async function main() {
     const networkName = hre.network.name;
 
     // Get chain configuration
@@ -292,7 +292,9 @@ async function main() {
     console.log();
 }
 
-main().catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-});
+if (require.main === module) {
+    main().catch((error) => {
+        console.error(error);
+        process.exitCode = 1;
+    });
+}

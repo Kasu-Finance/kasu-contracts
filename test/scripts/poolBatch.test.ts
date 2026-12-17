@@ -103,11 +103,20 @@ describe('pool batches of the extra Base stacks', () => {
     });
 });
 
+describe('a book that lists another asset', () => {
+    for (const network of Object.keys(ASSET_STACKS))
+        it(`${network}: is refused even when the contracts are right`, () => {
+            const book = { ...bookOf(network), USDC: { address: CHAIN_CONFIGS.base.usdcAddress } };
+            assert.match(checkStackIdentity(network, book, factsOf(network, network)).join(), /the book's asset is/);
+        });
+});
+
 describe('base-usdt configuration', () => {
     it('equals base-eurc in everything but name and asset: Safes, fee receiver, deployer, anchor, epoch reference', () => {
-        const { name: n1, usdcAddress: eurc, lendingPoolAddresses: p1, ...eurcRest } = CHAIN_CONFIGS['base-eurc'];
-        const { name: n2, usdcAddress: usdt, lendingPoolAddresses: p2, ...usdtRest } = CHAIN_CONFIGS['base-usdt'];
+        const { name: n1, usdcAddress: eurc, assetHasBlacklist: b1, lendingPoolAddresses: p1, ...eurcRest } = CHAIN_CONFIGS['base-eurc'];
+        const { name: n2, usdcAddress: usdt, assetHasBlacklist: b2, lendingPoolAddresses: p2, ...usdtRest } = CHAIN_CONFIGS['base-usdt'];
         assert.deepEqual(usdtRest, eurcRest);
+        assert.deepEqual([b1, b2], [true, false]); // Circle FiatToken; the bridged token has no isBlacklisted
         assert.notEqual(getAddress(usdt), getAddress(eurc));
         assert.equal(usdtRest.epochReferenceNetwork, 'base');
         assert.equal(usdtRest.initialEpochStartTimestamp, 1717653600);

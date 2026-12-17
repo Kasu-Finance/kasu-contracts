@@ -4,10 +4,10 @@
  * repo), as the REAL deployer from its real nonce, without its key (anvil impersonation through FORK_DEPLOYER, refused
  * off a local node). For each stack, in the order given:
  *
- *   refusals (wrong deployer, stray overrides) → deploy_1 → refusals (epoch gate and deploy_3 before the anchor)
+ *   refusals (wrong deployer, wrong node, stray overrides) → deploy_1 → refusals (epoch gate and deploy_3 before the anchor)
  *   → alignEpochAnchor → epochGate → deployKycSigner → setKycSignerDirect → deploy_2 → epochGate → deploy_3 → epochGate
- *   → smoke → validateDeployment → pool batches A–C built by buildPoolBatch.ts and executed from the impersonated Safes
- *   → read-back → smoke with the pool → refusals (batches against another stack's contracts) → token/flow fork test
+ *   → smoke → validateDeployment → dry run of the explorer verification → pool batches A–C built by buildPoolBatch.ts and executed from the impersonated Safes
+ *   → read-back → refusals (a stranger with a pool role, terms that differ from the plan) → smoke with the pool → refusals (batches against another stack's contracts) → token/flow fork test
  *
  * With several stacks, the earlier ones are checked again at the end, and no proxy, beacon or signer may be in two address books.
  *
@@ -25,12 +25,13 @@
 import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
-import { Contract, getAddress, JsonRpcProvider } from 'ethers';
+import { Contract, getAddress, Interface, JsonRpcProvider } from 'ethers';
 import { ASSET_STACKS, AssetStack, getAssetStack } from '../_config/assetStacks';
 import { CHAIN_CONFIGS } from '../_config/chains';
-import { PoolPlan } from './poolBatchLib';
+import { IFACE, PoolPlan, ROLE } from './poolBatchLib';
 import { LendingPoolFactory__factory } from '../../typechain-types';
-import { ANVIL_ACCOUNT_0, fail, LOCAL, ROOT, run, startFork, stopFork } from '../rollout/forkTools';
+import { ANVIL_ACCOUNT_0, fail, LOCAL, ROOT, run, sendAs, startFork, stopFork } from '../rollout/forkTools';
+import { poolRoleId } from './roleHolders';
 
 const OUT_DIR = path.join(__dirname, 'out');
 const bookPath = (network: string) => path.join(ROOT, '.openzeppelin', `${network}-addresses.json`);
@@ -44,7 +45,7 @@ const nonceOf = async (provider: JsonRpcProvider, address: string) =>
 type Hardhat = (script: string, label: string, extra?: NodeJS.ProcessEnv) => void;
 type Refusal = (script: string, label: string, expected: RegExp, extra?: NodeJS.ProcessEnv) => void;
 
-function hardhatFor(network: string, env: NodeJS.ProcessEnv): { hh: Hardhat; refused: Refusal } {
+function hardhatFor(network: string, env: NodeJS.ProcessEnv): { hh: Hardhat; refused: Refusal; expectLine: Refusal } {
     const args = (script: string) => ['hardhat', '--network', network, 'run', script];
     return {
         hh: (script, label, extra = {}) => run('npx', args(script), { ...env, ...extra }, `${network}: ${label}`),
@@ -58,13 +59,20 @@ function hardhatFor(network: string, env: NodeJS.ProcessEnv): { hh: Hardhat; ref
             if (!line) fail(`${label}: failed, but not with ${expected}\n${output}`);
             console.log(`  refused as expected (exit ${r.status}): ${line.trim()}`);
         },
+        // The script must pass AND print the line.
+        expectLine: (script, label, expected, extra = {}) => {
+            console.log(`\n=== ${network}: ${label}`);
+            const r = spawnSync('npx', args(script), { cwd: ROOT, env: { ...env, ...extra }, encoding: 'utf8' });
+            console.log(r.stdout);
+            if (r.status !== 0 || !r.stdout.split('\n').some((l) => expected.test(l))) fail(`${label}: no ${expected}\n${r.stderr}`);
+        },
     };
 }
 
 async function rehearseStack(stack: AssetStack, deployer: string, provider: JsonRpcProvider, env: NodeJS.ProcessEnv) {
     const { network, symbol } = stack;
     const chain = CHAIN_CONFIGS[network];
-    const { hh, refused } = hardhatFor(network, env);
+    const { hh, refused, expectLine } = hardhatFor(network, env);
     const book = bookPath(network);
     const planVar = `${symbol}_POOL_PLAN`;
     // base-eurc runs its documented entry points, the other stacks the generic ones
@@ -85,6 +93,11 @@ async function rehearseStack(stack: AssetStack, deployer: string, provider: Json
         DEPLOYER_ADDRESS: ANVIL_ACCOUNT_0,
         ADMIN_ADDRESS: ANVIL_ACCOUNT_0,
     });
+    refused('scripts/deploy_1.ts', 'deploy_1 on a local node that is not declared a rehearsal', /RPC REFUSED, nothing sent.*127\.0\.0\.1/, { FORK_DEPLOYER: '' });
+    refused('scripts/deploy_1.ts', 'deploy_1 with FORK_DEPLOYER and a public node', /RPC REFUSED, nothing sent.*FORK_DEPLOYER is for a local fork only/, {
+        BASE_RPC_URL: 'https://mainnet.base.org',
+    });
+    strayOverride('scripts/deploy_1.ts', 'MANIFEST_DEFAULT_DIR', OUT_DIR);
     strayOverride('scripts/deploy_1.ts', 'USDC_ADDRESS', CHAIN_CONFIGS.base.usdcAddress);
     strayOverride('scripts/deploy_1.ts', 'KASU_MULTISIG');
     strayOverride('scripts/deploy_1.ts', 'PROTOCOL_FEE_CLAIMER');
@@ -124,6 +137,25 @@ async function rehearseStack(stack: AssetStack, deployer: string, provider: Json
     console.log(`\naddress book: ${contracts.length} contracts`);
     for (const k of contracts) console.log(`  ${k.padEnd(28)}${b[k].address}`);
     console.log(`deployer nonce ${startNonce} -> ${await nonceOf(provider, deployer)}`);
+
+    // the explorer verification of the real run, up to the submission: the constructor arguments are found for every one
+    for (const [script, type, what] of [
+        ['scripts/admin/verifyProxies.ts', 'TransparentProxy', 'proxies'],
+        ['scripts/admin/verifyBeacons.ts', 'BeaconProxy', 'beacons'],
+    ]) {
+        const count = contracts.filter((k) => b[k].proxyType === type).length;
+        expectLine(script, `11b. dry run of ${path.basename(script)}`, new RegExp(`^DRY RUN: ${count} ${what}, nothing submitted`), { DRY_RUN: 'true' });
+    }
+
+    // a signer rotation prepared now has nothing to roll back to: never the signer of the older chains
+    const kycBatch = (x: string) => path.join(__dirname, 'safe-batches', `${network}-kyc-signer-${x}.json`);
+    if (fs.existsSync(kycBatch('rotate')) || fs.existsSync(kycBatch('rollback'))) fail(`${network} KYC signer batches exist already`);
+    try {
+        expectLine('scripts/deploy/rotateKycSigner.ts', '11c. rotateKycSigner writes no rollback batch', /^Rollback target: none/);
+        if (!fs.existsSync(kycBatch('rotate')) || fs.existsSync(kycBatch('rollback'))) fail('expected a rotate batch and no rollback batch');
+    } finally {
+        for (const x of ['rotate', 'rollback']) fs.rmSync(kycBatch(x), { force: true });
+    }
 
     // Pool set-up batches A–C exactly as the Safes will sign them (a throwaway test pool on the fork).
     const planPath = path.join(OUT_DIR, `rehearsal-${symbol.toLowerCase()}-pool-plan.json`);
@@ -167,6 +199,31 @@ async function rehearseStack(stack: AssetStack, deployer: string, provider: Json
     batch('B', `pool roles on the ${symbol} controller`);
     batch('C', '12-month fixed term + allowlist');
     hh(checker, '12d. read-back of batches A–C', { [planVar]: planPath, FORK_LENDING_POOL_ADDRESSES: poolAddress });
+    // The read-back must fail on a role nobody planned, however it was granted, and on any other terms.
+    const checkerEnv = { [planVar]: planPath, FORK_LENDING_POOL_ADDRESSES: poolAddress };
+    const plainGrant = new Interface(['function grantRole(bytes32 role, address account)']);
+    for (const [how, from, data] of [
+        ['grantLendingPoolRole', chain.poolAdminMultisig, IFACE.encodeFunctionData('grantLendingPoolRole', [poolAddress, ROLE.ROLE_POOL_MANAGER, ANVIL_ACCOUNT_0])],
+        ['plain grantRole', chain.kasuMultisig, plainGrant.encodeFunctionData('grantRole', [poolRoleId(poolAddress, ROLE.ROLE_POOL_FUNDS_MANAGER), ANVIL_ACCOUNT_0])],
+    ]) {
+        const snapshot: string = await provider.send('evm_snapshot', []);
+        await sendAs(provider, from, [{ to: b.KasuController.address, data }], how);
+        refused(checker, `read-back with a stranger holding a pool role (${how})`, new RegExp(`extra holder ${ANVIL_ACCOUNT_0}`, 'i'), checkerEnv);
+        await provider.send('evm_revert', [snapshot]);
+    }
+    const otherPlan = path.join(OUT_DIR, `rehearsal-${symbol.toLowerCase()}-other-plan.json`);
+    const [pool] = plan.pools;
+    const [term] = pool.fixedTerm!;
+    for (const [what, expected, changed] of [
+        ['rate', /epoch interest rate \d+, the plan says 7/, { ...pool, fixedTerm: [{ ...term, epochInterestRate: '7' }] }],
+        ['lock', /lock \(epochs\) 52, the plan says 26/, { ...pool, fixedTerm: [{ ...term, epochLockDuration: 26 }] }],
+        ['whitelist flag', /status WHITELISTED_ONLY, the plan says EVERYONE/, { ...pool, fixedTerm: [{ ...term, whitelistedOnly: false }] }],
+        ['draw recipient', /draw recipient .*, the plan says/, { ...pool, drawRecipient: ANVIL_ACCOUNT_0 }],
+    ] as [string, RegExp, typeof pool][]) {
+        fs.writeFileSync(otherPlan, JSON.stringify({ pools: [changed] }));
+        refused(checker, `read-back with another ${what} in the plan`, expected, { ...checkerEnv, [planVar]: otherPlan });
+    }
+    fs.rmSync(otherPlan);
     hh('scripts/smokeTests/validateDeploymentComplete.ts', '12e. smoke test with the pool', { FORK_LENDING_POOL_ADDRESSES: poolAddress });
 
     // A book holding another stack's manager and controller (a copy-paste slip) must never become a batch: with the

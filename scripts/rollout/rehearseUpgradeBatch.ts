@@ -63,10 +63,12 @@ async function main() {
     try {
         // both Base stacks share BASE_RPC_URL, both XDC stacks XDC_RPC_URL (hardhat.config.ts)
         const rpcVar = chain.chainId === 8453 ? 'BASE_RPC_URL' : 'XDC_RPC_URL';
-        const env = {
+        const env: NodeJS.ProcessEnv = {
             ...process.env,
             [rpcVar]: LOCAL,
             ROLLOUT_OUT_DIR: outDir,
+            // base-eurc, base-usdt: a local node is accepted only with the impersonated deployer
+            ...(chain.expectedDeployer ? { FORK_DEPLOYER: chain.expectedDeployer } : {}),
         };
         delete env.ROLLOUT_FORK_SOURCE_URL;
         const hardhat = (
@@ -153,7 +155,7 @@ async function main() {
         else
             hardhat(
                 'scripts/rollout/deployImplementations.ts',
-                { ROLLOUT_FORK_DEPLOYER: ANVIL_ACCOUNT_0 },
+                chain.expectedDeployer ? {} : { ROLLOUT_FORK_DEPLOYER: ANVIL_ACCOUNT_0 },
                 'deploy implementations on the fork',
             );
 

@@ -59,6 +59,11 @@ export interface ChainConfig {
      * When set, deploy_3 and pool creation run the epoch gate in-process and abort on any difference.
      */
     epochReferenceNetwork?: string;
+    /**
+     * Whether the asset can blacklist an account (`isBlacklisted`, Circle FiatToken). Set on every network with an
+     * `epochReferenceNetwork`: the epoch gate fails when the chain answers otherwise.
+     */
+    assetHasBlacklist?: boolean;
 }
 
 /**
@@ -180,6 +185,7 @@ export const CHAIN_CONFIGS: Record<string, ChainConfig> = {
         // The owner's deployer (deployed the Base 2026-11 implementations and the Base KasuKycSigner).
         expectedDeployer: '0x2e202f7A4D5F670D76921aA44B94940bAa87d8F9',
         epochReferenceNetwork: 'base',
+        assetHasBlacklist: true,
     },
 
     // Base (USDT) — third deployment on Base, prepared but not deployed: the same Lite stack as base-eurc with another
@@ -206,6 +212,7 @@ export const CHAIN_CONFIGS: Record<string, ChainConfig> = {
         initialEpochStartTimestamp: 1717653600, // canonical anchor, aligned as on base-eurc (alignEpochAnchor.ts)
         expectedDeployer: '0x2e202f7A4D5F670D76921aA44B94940bAa87d8F9', // the owner's deployer, as base-eurc
         epochReferenceNetwork: 'base',
+        assetHasBlacklist: false,
     },
 
     // XDC Network

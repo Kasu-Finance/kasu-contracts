@@ -422,6 +422,9 @@ Chain-specific settings are defined in `scripts/_config/chains.ts` and used by `
 - **Per-chain config**: `deploymentMode`, `wrappedNativeAddress`, `usdcAddress`, `nexeraIdSigner`, `protocolFeeReceiver`, multisig addresses, `isTestnet`
 - **Env overrides**: `WRAPPED_NATIVE_ADDRESS`, `USDC_ADDRESS`, `NEXERA_ID_SIGNER`, the multisigs, `PROTOCOL_FEE_CLAIMER` and `LENDING_POOL_ADDRESSES` override chain defaults (but NOT `deploymentMode` or `protocolFeeReceiver` which are chain-specific only)
 - **Locked networks** (`expectedDeployer` set: base-eurc, base-usdt): no override at all. `scripts/_config/lockedNetwork.ts` lists every refused variable; `hardhat.config.ts`, `getChainConfig` and `getAccounts` all run the refusal, which names the variable and the env file or shell it comes from. A new override must be added there (`test/scripts/lockedNetwork.test.ts` fails otherwise)
+- **Node check on locked networks** (`scripts/_config/lockedRpc.ts`, run by `hardhat.config.ts` for every script): a local or private RPC is refused unless `FORK_DEPLOYER` is set (rehearsal, local node only), and so is a latest block more than 5 minutes old. It prints the RPC host, never the full URL
+- `assetHasBlacklist` (networks with `epochReferenceNetwork`): the epoch gate fails when the asset on chain answers otherwise
+- `admin/verifyProxies.ts` and `admin/verifyBeacons.ts` take the constructor arguments from the creation transactions on locked networks; `DRY_RUN=true` prints them and submits nothing
 
 ### Contract Verification (Etherscan V2)
 Uses Etherscan V2 Multichain API - **single `ETHERSCAN_API_KEY`** works for 100+ chains including:

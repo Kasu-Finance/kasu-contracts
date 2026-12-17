@@ -223,10 +223,26 @@ export function safeBatchFile(name: string, description: string, safe: string, t
 
 /* ========== read-back ========== */
 
+/** FixedTermDepositStatus in IFixedTermDeposit.sol. */
+const FIXED_TERM_STATUS = ['DISABLED', 'WHITELISTED_ONLY', 'EVERYONE'];
+export type FixedTermState = { tranche: string; epochInterestRate: bigint; epochLockDuration: bigint; status: bigint };
+
+/** The parts of LendingPool.poolConfiguration(), name() and symbol() that batch A sets. */
+export type PoolConfigState = {
+    poolName: string;
+    poolSymbol: string;
+    drawRecipient: string;
+    desiredDrawAmount: bigint;
+    targetExcessLiquidityPercentage: bigint;
+    minExcessLiquidityPercentage: bigint;
+    tranches: { ratio: bigint; interestRate: bigint; minDepositAmount: bigint; maxDepositAmount: bigint }[];
+};
+
 export type PoolState = {
+    pool: PoolConfigState;
     roles: Record<string, boolean>; // `${role}:${account}` → hasLendingPoolRole
     configCount: bigint;
-    configTranche: Record<string, string>; // configId → tranche
+    config: Record<string, FixedTermState>; // configId → terms
     allowlisted: Record<string, boolean>; // `${configId}:${user}` → allowed
 };
 
@@ -235,7 +251,8 @@ export function roleKey(role: RoleName, account: string): string {
 }
 
 /**
- * What must hold for one pool after batches A–C, against the state read from chain. `configCountBefore` is the count
+ * What must hold for one pool after batches A–C, against the state read from chain (role holders nobody planned are
+ * checkRoleHolders in roleHolders.ts). `configCountBefore` is the count
  * before batch C (0 for a fresh pool): the batch must add exactly the plan's fixed-term configs, no more, no less.
  */
 export function checkPoolState(p: PlanPool, safes: Safes, state: PoolState, configCountBefore: bigint): string[] {
@@ -244,14 +261,29 @@ export function checkPoolState(p: PlanPool, safes: Safes, state: PoolState, conf
     for (const r of expectedPoolRoles(safes)) {
         if (!state.roles[roleKey(r.role, r.account)]) miss.push(`${pool}: ${r.role} missing for ${getAddress(r.account)}`);
     }
+    const same = (what: string, got: unknown, wanted: unknown) => {
+        if (String(got) !== String(wanted)) miss.push(`${pool}: ${what} ${got}, the plan says ${wanted}`);
+    };
+    same('name', state.pool.poolName, p.poolName);
+    same('symbol', state.pool.poolSymbol, p.poolSymbol);
+    same('draw recipient', getAddress(state.pool.drawRecipient), getAddress(p.drawRecipient));
+    same('desired draw amount', state.pool.desiredDrawAmount, BigInt(p.desiredDrawAmount));
+    same('target excess liquidity', state.pool.targetExcessLiquidityPercentage, BigInt(p.targetExcessLiquidityPercentage));
+    same('minimum excess liquidity', state.pool.minExcessLiquidityPercentage, BigInt(p.minExcessLiquidityPercentage));
+    same('tranche count', state.pool.tranches.length, p.tranches.length);
+    for (const [i, t] of p.tranches.entries())
+        for (const k of ['ratio', 'interestRate', 'minDepositAmount', 'maxDepositAmount'] as const)
+            same(`tranche ${i} ${k}`, state.pool.tranches[i]?.[k], BigInt(t[k]));
     const want = BigInt((p.fixedTerm ?? []).length);
     if (state.configCount !== configCountBefore + want)
         miss.push(`${pool}: fixed-term config count ${state.configCount}, expected ${configCountBefore + want}`);
     let id = configCountBefore + 1n;
     for (const f of p.fixedTerm ?? []) {
-        const t = state.configTranche[id.toString()];
-        if (!t || getAddress(t) !== getAddress(f.tranche))
-            miss.push(`${pool}: fixed-term config ${id} tranche ${t ?? '(none)'}, expected ${getAddress(f.tranche)}`);
+        const c = state.config[id.toString()];
+        same(`fixed-term config ${id} tranche`, c && getAddress(c.tranche), getAddress(f.tranche));
+        same(`fixed-term config ${id} epoch interest rate`, c?.epochInterestRate, BigInt(f.epochInterestRate));
+        same(`fixed-term config ${id} lock (epochs)`, c?.epochLockDuration, BigInt(f.epochLockDuration));
+        same(`fixed-term config ${id} status`, c && FIXED_TERM_STATUS[Number(c.status)], f.whitelistedOnly ? 'WHITELISTED_ONLY' : 'EVERYONE');
         for (const u of f.allowlist) {
             if (!state.allowlisted[`${id}:${getAddress(u)}`]) miss.push(`${pool}: ${getAddress(u)} not allowlisted on config ${id}`);
         }
