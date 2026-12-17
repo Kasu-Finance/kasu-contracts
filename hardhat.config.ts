@@ -9,28 +9,16 @@ import '@openzeppelin/hardhat-upgrades';
 import "hardhat-contract-sizer";
 import * as dotenv from 'dotenv';
 import { rpcTimeoutMs } from './scripts/_utils/rpcTimeout';
+import { hardhatNetworkAccounts, loadNetworkEnvNonSigner } from './scripts/_utils/networkEnv';
 
 // Load generic .env file for shared config (ETHERSCAN_API_KEY, etc.)
 dotenv.config({ path: path.join(__dirname, 'scripts', '_env', '.env') });
 
-// Helper to load network-specific accounts
+// Network accounts come ONLY from that network's own env file (dotenv.parse, never process.env): see
+// scripts/_utils/networkEnv.ts. Its other variables still load into process.env (first file wins), as before.
 function getNetworkAccounts(networkName: string): string[] {
-    // Try to load network-specific env file
-    const envPath = path.join(__dirname, 'scripts', '_env', `.${networkName}.env`);
-    try {
-        const result = dotenv.config({ path: envPath });
-        if (result.parsed) {
-            const accounts: string[] = [];
-            if (result.parsed.DEPLOYER_KEY) accounts.push(result.parsed.DEPLOYER_KEY);
-            if (result.parsed.ADMIN_KEY && result.parsed.ADMIN_KEY !== result.parsed.DEPLOYER_KEY) {
-                accounts.push(result.parsed.ADMIN_KEY);
-            }
-            return accounts;
-        }
-    } catch (e) {
-        // Env file doesn't exist, return empty array
-    }
-    return [];
+    loadNetworkEnvNonSigner(networkName);
+    return hardhatNetworkAccounts(networkName);
 }
 
 subtask(TASK_COMPILE_SOLIDITY_GET_SOURCE_PATHS).setAction(
@@ -112,6 +100,14 @@ const config: HardhatUserConfig = {
             url: process.env.BASE_RPC_URL || 'https://mainnet.base.org',
             chainId: 8453,
             accounts: getNetworkAccounts('base'),
+            timeout: rpcTimeoutMs(),
+        },
+        // Second deployment on Base (EURC). Shares BASE_RPC_URL with `base`: one fork serves both stacks, and the
+        // epoch gate reads Base USDC's SystemVariables through the same node.
+        'base-eurc': {
+            url: process.env.BASE_RPC_URL || 'https://mainnet.base.org',
+            chainId: 8453,
+            accounts: getNetworkAccounts('base-eurc'),
             timeout: rpcTimeoutMs(),
         },
         xdc: {

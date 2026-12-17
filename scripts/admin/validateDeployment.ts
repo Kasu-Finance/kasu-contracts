@@ -65,6 +65,7 @@ const CHAIN_IDS: Record<string, number> = {
     mainnet: 1,
     sepolia: 11155111,
     base: 8453,
+    'base-eurc': 8453,
     'base-sepolia': 84532,
     baseSepolia: 84532,
     xdc: 50,

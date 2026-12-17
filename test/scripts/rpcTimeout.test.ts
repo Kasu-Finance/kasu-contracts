@@ -43,12 +43,12 @@ describe('RPC HTTP timeout for the live networks (scripts/_utils/rpcTimeout.ts)'
             /RPC_TIMEOUT_MS/,
         );
     });
-    it('is wired into the base, xdc and xdc-usdc networks', () => {
+    it('is wired into the base, base-eurc, xdc and xdc-usdc networks', () => {
         const cfg = require('fs').readFileSync(
             require('path').join(__dirname, '../../hardhat.config.ts'),
             'utf8',
         );
-        for (const net of ['base: {', 'xdc: {', "'xdc-usdc': {"]) {
+        for (const net of ['base: {', "'base-eurc': {", 'xdc: {', "'xdc-usdc': {"]) {
             const block = cfg.slice(
                 cfg.indexOf(net),
                 cfg.indexOf('}', cfg.indexOf(net)),

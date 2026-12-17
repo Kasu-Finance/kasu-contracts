@@ -108,6 +108,7 @@ export function getNetworkId(networkName: string): string {
     // Tenderly network IDs - see https://docs.tenderly.co/supported-networks-and-languages
     const networkIds: Record<string, string> = {
         base: '8453',
+        'base-eurc': '8453',
         'base-sepolia': '84532',
         plume: '98866',
         xdc: '50',

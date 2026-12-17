@@ -1,0 +1,27 @@
+{
+    "pools": [
+        {
+            "poolName": "<from Apxium>",
+            "poolSymbol": "<from Apxium>",
+            "targetExcessLiquidityPercentage": "0",
+            "minExcessLiquidityPercentage": "0",
+            "tranches": [
+                { "ratio": "1000", "interestRate": "<1e18 = 100% per epoch>", "minDepositAmount": "<EURC, 6 decimals>", "maxDepositAmount": "<EURC, 6 decimals>" },
+                { "ratio": "2000", "interestRate": "<...>", "minDepositAmount": "<...>", "maxDepositAmount": "<...>" },
+                { "ratio": "7000", "interestRate": "<...>", "minDepositAmount": "<...>", "maxDepositAmount": "<...>" }
+            ],
+            "drawRecipient": "<EURC-capable address, not blacklisted>",
+            "desiredDrawAmount": "0",
+            "address": "<lending pool, filled in after batch A>",
+            "fixedTerm": [
+                {
+                    "tranche": "<tranche address, after batch A>",
+                    "epochLockDuration": 52,
+                    "epochInterestRate": "<1e18 = 100% per epoch>",
+                    "whitelistedOnly": true,
+                    "allowlist": ["<lender>", "<lender>"]
+                }
+            ]
+        }
+    ]
+}

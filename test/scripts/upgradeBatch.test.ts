@@ -182,8 +182,9 @@ function fixture(
 const ids = (steps: Step[]) => steps.map((s) => s.id);
 
 describe('upgrade batch: deployments and variants', () => {
-    it('targets exactly the three live deployments, Plume never', () => {
+    it('targets exactly the four live deployments, Plume never', () => {
         assert.equal(variantFor('base'), 'full');
+        assert.equal(variantFor('base-eurc'), 'lite');
         assert.equal(variantFor('xdc'), 'lite');
         assert.equal(variantFor('xdc-usdc'), 'lite');
         assert.throws(() => variantFor('plume'), /no upgrade batch/);

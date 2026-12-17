@@ -12,6 +12,10 @@ import {
     planAddresses,
     planToMap,
     requiredInitializedProxies,
+    resolveInitialEpochStart,
+    secondsToNextEpochBoundary,
+    assertClearOfEpochBoundary,
+    assertNoAddressOverrides,
     resolveKsuInitialPrice,
 } from '../../scripts/_utils/deploymentPlan';
 import {
@@ -110,9 +114,42 @@ describe('KSU initial price', () => {
     });
 });
 
+describe('initial epoch start', () => {
+    const WEEK = 7 * 24 * 3600;
+    const CANONICAL = 1717653600;
+    it('defaults to four days before the chain time when no anchor is configured', () => {
+        assert.deepEqual(resolveInitialEpochStart(undefined, 2_000_000_000), {
+            timestamp: 2_000_000_000 - 4 * 24 * 3600,
+            needsAnchorMigration: false,
+        });
+    });
+    it('uses an anchor inside the last week as is', () => {
+        const now = CANONICAL + 3 * 24 * 3600;
+        assert.deepEqual(resolveInitialEpochStart(CANONICAL, now), { timestamp: CANONICAL, needsAnchorMigration: false });
+        assert.deepEqual(resolveInitialEpochStart(CANONICAL, CANONICAL), { timestamp: CANONICAL, needsAnchorMigration: false });
+    });
+    it('starts an older anchor at its latest boundary, same start times, and asks for the migration', () => {
+        // 2026-12-10 14:00 UTC (a Thursday after 06:00): boundary = that Thursday 06:00 UTC
+        const now = 1796911200;
+        const r = resolveInitialEpochStart(CANONICAL, now);
+        assert.equal(r.needsAnchorMigration, true);
+        assert.equal((r.timestamp - CANONICAL) % WEEK, 0, 'same start time as the canonical anchor');
+        assert.ok(r.timestamp <= now && r.timestamp + WEEK > now, 'inside the window initialize accepts');
+        assert.equal(new Date(r.timestamp * 1000).toISOString(), '2026-12-10T06:00:00.000Z');
+    });
+    it('is exact at a boundary and one second before it', () => {
+        const boundary = CANONICAL + 100 * WEEK;
+        assert.equal(resolveInitialEpochStart(CANONICAL, boundary).timestamp, boundary);
+        assert.equal(resolveInitialEpochStart(CANONICAL, boundary - 1).timestamp, boundary - WEEK);
+    });
+    it('refuses an anchor in the future', () => {
+        assert.throws(() => resolveInitialEpochStart(CANONICAL + 1, CANONICAL), /after the chain/);
+    });
+});
+
 describe('test mocks are never deployed on a real chain', () => {
     it('refuses mocks outside localhost and hardhat', () => {
-        for (const network of ['base', 'xdc', 'xdc-usdc', 'base-sepolia', 'plume', 'anything']) {
+        for (const network of ['base', 'base-eurc', 'xdc', 'xdc-usdc', 'base-sepolia', 'plume', 'anything']) {
             assert.throws(
                 () => assertTestMocksAllowed(network, { mockUsdc: true, systemVariablesTestable: false }),
                 /Refusing to deploy/,
@@ -206,6 +243,30 @@ describe('test mocks are never deployed on a real chain', () => {
                     assert.ok(allowedLocal.has(name), `${file} deploys test contract ${name}`);
                 }
             }
+        }
+    });
+});
+
+describe('epoch boundary and address-override guards', () => {
+    const CANONICAL = 1717653600; // Thu 06:00 UTC
+    const WEEK = 7 * 24 * 3600;
+    const boundary = CANONICAL + 130 * WEEK;
+    it('counts seconds to the next Thursday 06:00 UTC', () => {
+        assert.equal(secondsToNextEpochBoundary(CANONICAL, boundary - 60), 60);
+        assert.equal(secondsToNextEpochBoundary(CANONICAL, boundary), WEEK);
+    });
+    it('refuses within 30 minutes before the boundary, allows outside it', () => {
+        assert.throws(() => assertClearOfEpochBoundary(CANONICAL, boundary - 30 * 60, 'deploy_1'), /refusing within 30 min/);
+        assert.throws(() => assertClearOfEpochBoundary(CANONICAL, boundary - 1, 'deploy_1'), /refusing/);
+        assert.doesNotThrow(() => assertClearOfEpochBoundary(CANONICAL, boundary - 31 * 60, 'deploy_1'));
+        assert.doesNotThrow(() => assertClearOfEpochBoundary(CANONICAL, boundary, 'deploy_1'));
+        assert.doesNotThrow(() => assertClearOfEpochBoundary(CANONICAL, boundary + 60, 'deploy_1'));
+    });
+    it('refuses USDC_ADDRESS, NEXERA_ID_SIGNER or WRAPPED_NATIVE_ADDRESS overrides', () => {
+        assert.doesNotThrow(() => assertNoAddressOverrides('base-eurc', {}));
+        assert.doesNotThrow(() => assertNoAddressOverrides('base-eurc', { USDC_ADDRESS: '' }));
+        for (const v of ['USDC_ADDRESS', 'NEXERA_ID_SIGNER', 'WRAPPED_NATIVE_ADDRESS']) {
+            assert.throws(() => assertNoAddressOverrides('base-eurc', { [v]: '0x1' }), new RegExp(v));
         }
     });
 });

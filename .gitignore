@@ -26,6 +26,7 @@ cache_hardhat
 # Deployment env files (contain private keys)
 scripts/_env/.*
 !scripts/_env/.env.example
+!scripts/_env/.base-eurc.env.example
 
 # Legacy env patterns
 **/.base-sepolia.env
