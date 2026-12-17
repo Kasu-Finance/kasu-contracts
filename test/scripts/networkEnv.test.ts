@@ -65,6 +65,11 @@ describe('network env: signer keys come only from the network file', () => {
         assert.equal(now.ADMIN_KEY, '');
     });
 
+    it('base-usdt has no keys without its own file: nothing leaks from .base.env or .base-eurc.env', () => {
+        assert.deepEqual(networkSignerKeys('base-usdt', DIR), { DEPLOYER_KEY: '', ADMIN_KEY: '', ALICE_KEY: '', BOB_KEY: '' });
+        assert.deepEqual(hardhatNetworkAccounts('base-usdt', DIR), []);
+    });
+
     it('a key in the shell environment is ignored', () => {
         const before = process.env.DEPLOYER_KEY;
         process.env.DEPLOYER_KEY = k('shell');

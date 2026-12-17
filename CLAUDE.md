@@ -37,8 +37,8 @@ forge doc --build     # Generate documentation
 There is no `deploy` task: a deployment is three scripts run in order (`deploy_1.ts` deploys and initializes,
 `deploy_2.ts` grants the Safes their roles, `deploy_3.ts` hands ProxyAdmins/Beacons to the Kasu Safe and revokes the
 deployer). A **new production stack** also needs, between `deploy_1` and `deploy_3`, the epoch anchor alignment and
-the KYC signer (see "New deployment run order" below; full runbook for Base EURC:
-`ops/plans/eurc-chain-runbook.md` in the workspace repo).
+the KYC signer (see "New deployment run order" below; full runbooks for Base EURC and Base USDT:
+`ops/plans/eurc-chain-runbook.md`, `ops/plans/usdt-chain-runbook.md` in the workspace repo).
 
 ```bash
 # 1. Environment file (keys never leave it; ADMIN_KEY = DEPLOYER_KEY for a new stack, see below)
@@ -68,17 +68,20 @@ npx hardhat --network <network> run scripts/deploy_3.ts
 5. `deploy_2.ts`, epoch gate again, `deploy_3.ts`, smoke test, `validateDeployment.ts`.
 
 Signer keys come only from the network's own `scripts/_env/.<network>.env` (`scripts/_utils/networkEnv.ts`), never
-from the shell or another network's file. A network with `expectedDeployer` in `chains.ts` (base-eurc) prints
+from the shell or another network's file. A network with `expectedDeployer` in `chains.ts` (base-eurc, base-usdt) prints
 deployer/admin and refuses to send unless both equal it; `scripts/admin/compareSignerResolution.ts` prints which
 addresses each network resolved before and after that change. `epochReferenceNetwork` makes deploy_3 and pool creation
 run the epoch gate in-process. deploy_1 and alignEpochAnchor refuse within 30 minutes before Thursday 06:00 UTC.
 
 `ADMIN_KEY` must equal `DEPLOYER_KEY`: deploy_1 makes three ProxyAdmins (`KsuPrice`, `ClearingCoordinator`,
 `AcceptedRequestsCalculation`) owned by the admin, and deploy_3 transfers only those owned by the deployer.
-Rehearse the whole order on a fork first: `scripts/deploy/rehearseBaseEurc.ts` (as the real deployer, no key).
-Base EURC pool set-up: `scripts/deploy/buildBaseEurcPoolBatch.ts` (batches A–C from a plan file, every `to` checked
-against the base-eurc book) and `scripts/smokeTests/checkEurcPoolSetup.ts` (read-back; fails on any missing role,
-fixed-term config or allowlist entry).
+Rehearse the whole order on a fork first: `scripts/deploy/rehearseStack.ts <deployer> <network> [<network> ...]` (as the
+real deployer, no key; several networks run one after the other on one fork). Pool set-up of a Base asset stack
+(`scripts/_config/assetStacks.ts`): `scripts/deploy/buildPoolBatch.ts` (batches A–C from a plan file, `EURC_POOL_PLAN` or
+`USDT_POOL_PLAN`; every `to` checked against the stack's own book, refused when it is any other deployment's contract or
+when the book's LendingPoolManager does not lend the stack's token on chain) and `scripts/smokeTests/checkPoolSetup.ts`
+(read-back; fails on any missing role, fixed-term config or allowlist entry). `rehearseBaseEurc.ts`,
+`buildBaseEurcPoolBatch.ts` and `checkEurcPoolSetup.ts` are the same scripts locked to base-eurc.
 
 Deployment mode (full/lite) and protocol fee receiver are now chain-specific in `scripts/_config/chains.ts`.
 Environment files are loaded from `scripts/_env/.{network}.env` (e.g., `.base.env`, `.plume.env`).
@@ -296,7 +299,7 @@ Test naming convention: `test_<feature>_<scenario>`
 
 ## Networks
 
-Configured networks: localhost, hardhat, base-sepolia, base (mainnet, USDC), base-eurc (mainnet, EURC), xdc (AUDD), xdc-usdc, plume (retired)
+Configured networks: localhost, hardhat, base-sepolia, base (mainnet, USDC), base-eurc (mainnet, EURC), base-usdt (mainnet, USDT; not deployed), xdc (AUDD), xdc-usdc, plume (retired)
 
 ## Tax Report Generation
 
@@ -414,7 +417,7 @@ Deployment flags are env-gated (`DEPLOY_MOCK_USDC`, `DEPLOY_SYSTEM_VARIABLES_TES
 
 ### Chain Configuration
 Chain-specific settings are defined in `scripts/_config/chains.ts` and used by `deploy.ts`:
-- **Supported chains**: localhost, hardhat, base-sepolia, base, base-eurc, xdc, xdc-usdc, plume
+- **Supported chains**: localhost, hardhat, base-sepolia, base, base-eurc, base-usdt, xdc, xdc-usdc, plume
 - **Extensible**: Add new chains to `CHAIN_CONFIGS` or use env variables for unknown chains
 - **Per-chain config**: `deploymentMode`, `wrappedNativeAddress`, `usdcAddress`, `nexeraIdSigner`, `protocolFeeReceiver`, multisig addresses, `isTestnet`
 - **Env overrides**: `WRAPPED_NATIVE_ADDRESS`, `USDC_ADDRESS`, `NEXERA_ID_SIGNER` override chain defaults (but NOT `deploymentMode` or `protocolFeeReceiver` which are chain-specific only)
@@ -510,11 +513,20 @@ See `scripts/smokeTests/README.md` for full documentation.
 Lite stack on Base (chain 8453) with Circle EURC `0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42` (FiatTokenV2_2, the
 same implementation contract as Base USDC; EIP-712 domain name `EURC`, version `2`). Network name `base-eurc`, shares
 `BASE_RPC_URL` and the OZ manifest `.openzeppelin/base.json` with `base`; same Kasu, pool-admin and pool-manager Safes.
-**Every Safe batch must target the EURC `KasuController`, never the Base USDC one.** Status: **not deployed** —
+**Every Safe batch must target the EURC `KasuController`, never the Base USDC or USDT one.** Status: **not deployed** —
 config and fork rehearsal only (`scripts/deploy/rehearseBaseEurc.ts`, `test/fork/BaseEurcTokenFork.t.sol`). Plan:
 `ops/plans/eurc-base-deployment.md`, runbook: `ops/plans/eurc-chain-runbook.md` (workspace repo).
 Lite on Base = 18 proxies/beacons from deploy_1 + `KasuKycSigner` = 19 contracts (no `KSULockBonus`: the Lite
 plan skips it; the XDC books still list one from the older script).
+
+### Base USDT Deployment Status
+
+The same Lite stack on Base with USDT, network name `base-usdt`, same Safes, deployer, epoch anchor and 19 contracts as
+`base-eurc`. Status: **not deployed** — chain preparation only; nothing in the subgraph, SDK, backend or UI. The token is
+Ethereum USDT bridged by the Base standard bridge (OptimismMintableERC20: not upgradeable, no blacklist, pause or
+permit), **not issued by Tether on Base**; the owner chose it knowing that (2026-12-17). Its address is configured only
+in `chains.ts`; after any change there, run the rehearsal again. Token checks:
+`test/fork/BaseUsdtTokenFork.t.sol`. Runbook: `ops/plans/usdt-chain-runbook.md` (workspace repo).
 
 ### Plume Deployment Status
 

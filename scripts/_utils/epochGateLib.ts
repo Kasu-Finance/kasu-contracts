@@ -4,7 +4,8 @@
  * Reads both stacks' SystemVariables at ONE block of the node behind the network (they share the chain) and compares
  * currentEpochNumber, nextEpochStartTimestamp, epochStartTimestamp(0), epochDuration, clearingPeriodLength,
  * isClearingTime. Also reads the stack's protocol fee receiver and fails when the asset (Circle FiatToken) has
- * blacklisted it: fee payment in clearing is strict, a blocked receiver stops every clearing.
+ * blacklisted it: fee payment in clearing is strict, a blocked receiver stops every clearing. An asset without
+ * isBlacklisted (bridged USDT) prints `n/a`.
  * Sends nothing.
  */
 import { Contract, Provider } from 'ethers';
@@ -111,7 +112,8 @@ export async function runEpochGate(provider: Provider, network: string, referenc
         console.error('!'.repeat(72));
         return false;
     }
-    console.log(`\nEPOCH GATE PASSED: same epoch number and start times as ${reference}, to the second; fee receiver not blacklisted.`);
+    const feeReceiver = blocked === undefined ? 'the asset has no blacklist' : 'fee receiver not blacklisted';
+    console.log(`\nEPOCH GATE PASSED: same epoch number and start times as ${reference}, to the second; ${feeReceiver}.`);
     return true;
 }
 

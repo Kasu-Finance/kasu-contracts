@@ -6,11 +6,11 @@
             "targetExcessLiquidityPercentage": "0",
             "minExcessLiquidityPercentage": "0",
             "tranches": [
-                { "ratio": "1000", "interestRate": "<1e18 = 100% per epoch>", "minDepositAmount": "<EURC, 6 decimals>", "maxDepositAmount": "<EURC, 6 decimals>" },
+                { "ratio": "1000", "interestRate": "<1e18 = 100% per epoch>", "minDepositAmount": "<units of the asset (EURC or USDT), 6 decimals>", "maxDepositAmount": "<units of the asset (EURC or USDT), 6 decimals>" },
                 { "ratio": "2000", "interestRate": "<...>", "minDepositAmount": "<...>", "maxDepositAmount": "<...>" },
                 { "ratio": "7000", "interestRate": "<...>", "minDepositAmount": "<...>", "maxDepositAmount": "<...>" }
             ],
-            "drawRecipient": "<EURC-capable address, not blacklisted>",
+            "drawRecipient": "<address that can hold the asset; EURC: not blacklisted>",
             "desiredDrawAmount": "0",
             "address": "<lending pool, filled in after batch A>",
             "fixedTerm": [

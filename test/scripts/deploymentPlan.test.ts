@@ -149,7 +149,7 @@ describe('initial epoch start', () => {
 
 describe('test mocks are never deployed on a real chain', () => {
     it('refuses mocks outside localhost and hardhat', () => {
-        for (const network of ['base', 'base-eurc', 'xdc', 'xdc-usdc', 'base-sepolia', 'plume', 'anything']) {
+        for (const network of ['base', 'base-eurc', 'base-usdt', 'xdc', 'xdc-usdc', 'base-sepolia', 'plume', 'anything']) {
             assert.throws(
                 () => assertTestMocksAllowed(network, { mockUsdc: true, systemVariablesTestable: false }),
                 /Refusing to deploy/,
@@ -265,8 +265,10 @@ describe('epoch boundary and address-override guards', () => {
     it('refuses USDC_ADDRESS, NEXERA_ID_SIGNER or WRAPPED_NATIVE_ADDRESS overrides', () => {
         assert.doesNotThrow(() => assertNoAddressOverrides('base-eurc', {}));
         assert.doesNotThrow(() => assertNoAddressOverrides('base-eurc', { USDC_ADDRESS: '' }));
-        for (const v of ['USDC_ADDRESS', 'NEXERA_ID_SIGNER', 'WRAPPED_NATIVE_ADDRESS']) {
-            assert.throws(() => assertNoAddressOverrides('base-eurc', { [v]: '0x1' }), new RegExp(v));
+        for (const network of ['base-eurc', 'base-usdt']) {
+            for (const v of ['USDC_ADDRESS', 'NEXERA_ID_SIGNER', 'WRAPPED_NATIVE_ADDRESS']) {
+                assert.throws(() => assertNoAddressOverrides(network, { [v]: '0x1' }), new RegExp(`${network}: ${v}`));
+            }
         }
     });
 });

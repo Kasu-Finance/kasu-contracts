@@ -47,7 +47,7 @@ import { BatchInputs, DEPLOYMENTS, forkExpectations } from './upgradeBatchLib';
 async function main() {
     const network =
         process.argv[2] ??
-        fail('usage: rehearseUpgradeBatch.ts <base|base-eurc|xdc|xdc-usdc>');
+        fail('usage: rehearseUpgradeBatch.ts <base|base-eurc|base-usdt|xdc|xdc-usdc>');
     const deployment =
         DEPLOYMENTS[network] ?? fail(`no upgrade batch for ${network}`);
     const chain =
@@ -161,6 +161,7 @@ async function main() {
         const entry = {
             base: 'buildBaseBatch.ts',
             'base-eurc': 'buildBaseEurcBatch.ts',
+            'base-usdt': 'buildBaseUsdtBatch.ts',
             xdc: 'buildXdcAuddBatch.ts',
             'xdc-usdc': 'buildXdcUsdcBatch.ts',
         }[network]!;

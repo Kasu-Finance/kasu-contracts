@@ -177,6 +177,32 @@ export const CHAIN_CONFIGS: Record<string, ChainConfig> = {
         epochReferenceNetwork: 'base',
     },
 
+    // Base (USDT) — third deployment on Base, prepared but not deployed: the same Lite stack as base-eurc with another
+    // asset. Runbook: ops/plans/usdt-chain-runbook.md in the workspace repo.
+    'base-usdt': {
+        name: 'Base Mainnet (USDT)',
+        chainId: 8453,
+        deploymentMode: 'lite',
+        wrappedNativeAddress: '0x4200000000000000000000000000000000000006',
+        // Owner ruling 2026-12-17: this token. The ONLY place its address is configured (test/scripts/poolBatch.test.ts
+        // checks it). Known property: USDT bridged from Ethereum through the Base standard bridge (OptimismMintableERC20,
+        // 6 decimals), not issued by Tether; not upgradeable, no blacklist, no pause, no permit.
+        usdcAddress: '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2',
+        nexeraIdSigner: '0x000000000000000000000000000000000000dEaD', // placeholder, see base-eurc
+        kasuMultisig: '0xC3128d734563E0d034d3ea177129657408C09D35', // same Kasu Safe as Base USDC
+        poolManagerMultisig: '0x39905d92Fc61643546D0940F97E5B5D0C0FB69F2', // same as Base USDC
+        poolAdminMultisig: '0x7adf999af5E0617257014C94888cf98c4584E5E9', // same as Base USDC
+        protocolFeeClaimer: '0xb925f1ecDAef927C88Ec69E5bdE779516DDdFF28',
+        protocolFeeReceiver: '0xb925f1ecDAef927C88Ec69E5bdE779516DDdFF28', // receives fees in USDT
+        lendingPoolAddresses: [], // none yet
+        revokedAdminAddresses: [], // deployer checked separately (DEPLOYER_ADDRESS)
+        isTestnet: false,
+        tenderlySupported: true,
+        initialEpochStartTimestamp: 1717653600, // canonical anchor, aligned as on base-eurc (alignEpochAnchor.ts)
+        expectedDeployer: '0x2e202f7A4D5F670D76921aA44B94940bAa87d8F9', // the owner's deployer, as base-eurc
+        epochReferenceNetwork: 'base',
+    },
+
     // XDC Network
     xdc: {
         name: 'XDC Mainnet',

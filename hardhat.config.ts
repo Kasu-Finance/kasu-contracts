@@ -110,6 +110,13 @@ const config: HardhatUserConfig = {
             accounts: getNetworkAccounts('base-eurc'),
             timeout: rpcTimeoutMs(),
         },
+        // Third deployment on Base (USDT), on the same terms as base-eurc.
+        'base-usdt': {
+            url: process.env.BASE_RPC_URL || 'https://mainnet.base.org',
+            chainId: 8453,
+            accounts: getNetworkAccounts('base-usdt'),
+            timeout: rpcTimeoutMs(),
+        },
         xdc: {
             // NOT rpc.xdc.org — see the XDC RPC note in CLAUDE.md.
             url: process.env.XDC_RPC_URL ?? 'https://rpc.primenumbers.xyz/',

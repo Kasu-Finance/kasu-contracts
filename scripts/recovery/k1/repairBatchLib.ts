@@ -196,12 +196,12 @@ export function checkTranche(input: {
     return errors;
 }
 
-/** The UserManager contract each chain must run: Lite on the XDC deployments and Base EURC, the full one on Base. */
+/** The UserManager contract each chain must run: Lite on the XDC deployments and Base EURC / USDT, the full one on Base. */
 export function expectedUserManagerContract(
     network: string,
 ): 'UserManager' | 'UserManagerLite' {
     if (network === 'base') return 'UserManager';
-    if (network === 'xdc' || network === 'xdc-usdc' || network === 'base-eurc') return 'UserManagerLite';
+    if (['xdc', 'xdc-usdc', 'base-eurc', 'base-usdt'].includes(network)) return 'UserManagerLite';
     throw new Error(`no K-1 repair defined for network ${network}`);
 }
 
