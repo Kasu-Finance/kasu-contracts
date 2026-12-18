@@ -1,6 +1,7 @@
 import hre from 'hardhat';
 import * as fs from 'fs';
 import * as path from 'path';
+import { KYC_KMS_ADDRESS } from '../_config/chains';
 import { getAccounts } from '../_modules/getAccounts';
 import { deploymentFileFactory, getDeploymentFilePath } from '../_utils/deploymentFileFactory';
 
@@ -33,7 +34,8 @@ import { deploymentFileFactory, getDeploymentFilePath } from '../_utils/deployme
  *
  * Environment:
  *   KYC_SIGNER_KEY_ADDRESS  Override the signing key address baked in below.
- *                           Defaults to DEFAULT_KYC_SIGNER_KEY_ADDRESS.
+ *                           Defaults to KYC_KMS_ADDRESS in scripts/_config/chains.ts.
+ *                           Refused on a locked network (base-eurc, base-usdt).
  *   DEPLOY_WRITE_ADDRESSES  'true' to write the deployed address into the shared
  *                           .openzeppelin addresses file. Default: false.
  */
@@ -46,7 +48,7 @@ import { deploymentFileFactory, getDeploymentFilePath } from '../_utils/deployme
  * Override with KYC_SIGNER_KEY_ADDRESS only for a dry-run or a key rotation that
  * has not yet been folded back into this constant.
  */
-const DEFAULT_KYC_SIGNER_KEY_ADDRESS = '0xe99a7ec33cef5b09db5e7af9a9b0a648660244f6';
+const DEFAULT_KYC_SIGNER_KEY_ADDRESS = KYC_KMS_ADDRESS;
 
 const ADDRESS_ENTRY_NAME = 'KasuKycSigner';
 const CONTROLLER_ENTRY_NAME = 'KasuController';
@@ -112,12 +114,12 @@ async function main() {
     }
 
     // --- Signing key -----------------------------------------------------------
-    const rawSigningKey = process.env.KYC_SIGNER_KEY_ADDRESS ?? DEFAULT_KYC_SIGNER_KEY_ADDRESS;
+    const rawSigningKey = process.env.KYC_SIGNER_KEY_ADDRESS || DEFAULT_KYC_SIGNER_KEY_ADDRESS;
     if (!hre.ethers.isAddress(rawSigningKey)) {
         throw new Error(`KYC_SIGNER_KEY_ADDRESS is not a valid address: ${rawSigningKey}`);
     }
     const signingKey = hre.ethers.getAddress(rawSigningKey);
-    const usingOverride = process.env.KYC_SIGNER_KEY_ADDRESS !== undefined;
+    const usingOverride = !!process.env.KYC_SIGNER_KEY_ADDRESS;
 
     // --- Deployer --------------------------------------------------------------
     const signers = await getAccounts(networkName);

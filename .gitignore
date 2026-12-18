@@ -27,6 +27,7 @@ cache_hardhat
 scripts/_env/.*
 !scripts/_env/.env.example
 !scripts/_env/.base-eurc.env.example
+!scripts/_env/.base-usdt.env.example
 
 # Legacy env patterns
 **/.base-sepolia.env

@@ -4,7 +4,8 @@ import { readAddressBook } from '../_utils/deploymentRecovery';
 import { getChainConfig } from '../_config/chains';
 import { checkDeploymentState } from '../_utils/deploymentState';
 import { finalPhaseForbiddenAdmins } from '../_utils/deploymentWiring';
-import { resolvePhase1Admin } from '../_utils/phaseAdmin';
+import { poolsToCheck } from '../_utils/forkPools';
+import { namedDeployer, resolvePhase1Admin } from '../_utils/phaseAdmin';
 import { getAccounts } from '../_modules/getAccounts';
 import {
     KasuController__factory,
@@ -504,10 +505,11 @@ async function main() {
     // Get deployer address from environment or signers
     let deployerAddress = '';
 
-    // First try to get from DEPLOYER_ADDRESS env var (read-only, no private key needed)
-    if (process.env.DEPLOYER_ADDRESS) {
-        deployerAddress = process.env.DEPLOYER_ADDRESS;
-        console.log(`Deployer: ${deployerAddress} (from env)`);
+    // First chains.ts (locked network) or the DEPLOYER_ADDRESS env var (read-only, no private key needed)
+    const named = namedDeployer(networkName);
+    if (named) {
+        deployerAddress = named;
+        console.log(`Deployer: ${deployerAddress} (from ${chainConfig.expectedDeployer ? 'chains.ts' : 'env'})`);
     } else {
         // Otherwise try to derive from DEPLOYER_KEY
         try {
@@ -607,7 +609,7 @@ async function main() {
     let poolAddresses: string[] = [];
 
     // Get pool addresses from chain config
-    poolAddresses = chainConfig.lendingPoolAddresses || [];
+    poolAddresses = poolsToCheck(chainConfig.lendingPoolAddresses || [], (hre.network.config as { url?: string }).url);
 
     if (poolAddresses.length > 0) {
         console.log(`\n📋 Using ${poolAddresses.length} pool address(es) from chain config\n`);

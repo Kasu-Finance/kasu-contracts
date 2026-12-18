@@ -8,7 +8,7 @@
 import { computeAddress } from 'ethers';
 import { legacySignerKeys, networkSignerKeys } from '../_utils/networkEnv';
 
-const NETWORKS = ['base', 'xdc', 'xdc-usdc', 'plume', 'base-eurc'];
+const NETWORKS = ['base', 'xdc', 'xdc-usdc', 'plume', 'base-eurc', 'base-usdt'];
 
 function addr(key: string): string {
     if (!key) return '(none)';

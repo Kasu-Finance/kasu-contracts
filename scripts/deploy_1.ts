@@ -36,7 +36,6 @@ import { getChainConfig, isLocalNetwork } from './_config/chains';
 import {
     assertBeforeSend,
     assertClearOfEpochBoundary,
-    assertNoAddressOverrides,
     assertPlannedAddress,
     deploymentSteps,
     planAddresses,
@@ -68,8 +67,6 @@ async function main() {
     // Get chain configuration
     const chainConfig = getChainConfig(networkName);
     const isLocal = isLocalNetwork(networkName);
-    // Locked production network (base-eurc): addresses come from chains.ts only, never env overrides.
-    if (chainConfig.expectedDeployer) assertNoAddressOverrides(networkName);
     // Anchor-dependent run: not within 30 minutes before Thursday 06:00 UTC (checked again before SystemVariables).
     const boundaryCheck = async (step: string) => {
         if (isLocal || chainConfig.initialEpochStartTimestamp === undefined) return;
@@ -121,7 +118,7 @@ async function main() {
     const adminSigner = signers[1];
     const adminAddress = await adminSigner.getAddress();
 
-    // Use chain config for addresses (env vars can override via getChainConfig)
+    // Use chain config for addresses (env vars can override via getChainConfig, never on a locked network)
     const nexeraIdSigner = chainConfig.nexeraIdSigner;
     const wrappedNativeAddress = chainConfig.wrappedNativeAddress;
     let protocolFeeReceiver = chainConfig.protocolFeeReceiver;

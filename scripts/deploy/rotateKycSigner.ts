@@ -1,7 +1,9 @@
 import hre from 'hardhat';
 import * as fs from 'fs';
 import * as path from 'path';
+import { CHAIN_CONFIGS, getChainConfig } from '../_config/chains';
 import { getDeploymentFilePath } from '../_utils/deploymentFileFactory';
+import { rollbackTarget } from './kycRollback';
 
 /**
  * Prepares the KYC signer rotation. **Sends no transaction.**
@@ -126,7 +128,7 @@ async function main() {
     const allowList = hre.ethers.getAddress(allowListAddress);
 
     // --- Target signer ---------------------------------------------------------
-    const rawTarget = process.env.KYC_SIGNER_ADDRESS ?? readDeployedAddress(networkName, KYC_SIGNER_ENTRY_NAME);
+    const rawTarget = process.env.KYC_SIGNER_ADDRESS || readDeployedAddress(networkName, KYC_SIGNER_ENTRY_NAME);
     if (!rawTarget) {
         throw new Error(
             `No ${KYC_SIGNER_ENTRY_NAME} address for network '${networkName}'. Deploy it first with ` +
@@ -208,7 +210,8 @@ async function main() {
     console.log(`\nsetNexeraIDSigner is onlyAdmin — the executing Safe must hold ROLE_KASU_ADMIN (${ROLE_KASU_ADMIN})`);
     console.log(`on KasuController ${controllerAddress ?? '(not in addresses file)'}.`);
 
-    const adminSafe = process.env.KASU_ADMIN_SAFE;
+    const lockedChain = CHAIN_CONFIGS[networkName]?.expectedDeployer ? getChainConfig(networkName) : undefined;
+    const adminSafe = lockedChain?.kasuMultisig ?? process.env.KASU_ADMIN_SAFE;
     if (adminSafe && controllerAddress) {
         if (!hre.ethers.isAddress(adminSafe)) {
             throw new Error(`KASU_ADMIN_SAFE is not a valid address: ${adminSafe}`);
@@ -229,44 +232,41 @@ async function main() {
 
     // --- Rollback target -------------------------------------------------------
     // Default to whatever is live right now, so the rollback restores the exact
-    // pre-rotation state. When the live read is not usable as a rollback target —
-    // the rotation already happened, or the slot reads zero — fall back to the
-    // documented Compilot signer rather than emitting a batch that is a no-op or
-    // that reverts on `AddressLib.checkIfZero`.
-    const liveReadUsable = currentSigner !== kycSigner && currentSigner !== hre.ethers.ZeroAddress;
-    let rollbackSigner: string;
-    let rollbackSource: string;
+    // pre-rotation state (see kycRollback.ts for when that read is not usable).
+    let override: string | undefined;
     if (process.env.ROLLBACK_SIGNER_ADDRESS) {
         if (!hre.ethers.isAddress(process.env.ROLLBACK_SIGNER_ADDRESS)) {
             throw new Error(`ROLLBACK_SIGNER_ADDRESS is not a valid address: ${process.env.ROLLBACK_SIGNER_ADDRESS}`);
         }
-        rollbackSigner = hre.ethers.getAddress(process.env.ROLLBACK_SIGNER_ADDRESS);
-        rollbackSource = 'ROLLBACK_SIGNER_ADDRESS override';
-        if (rollbackSigner === hre.ethers.ZeroAddress) {
+        override = hre.ethers.getAddress(process.env.ROLLBACK_SIGNER_ADDRESS);
+        if (override === hre.ethers.ZeroAddress) {
             throw new Error('ROLLBACK_SIGNER_ADDRESS is the zero address; setNexeraIDSigner would revert.');
         }
-    } else if (liveReadUsable) {
-        rollbackSigner = currentSigner;
-        rollbackSource = 'current on-chain signer (pre-rotation state)';
-    } else {
-        rollbackSigner = hre.ethers.getAddress(COMPILOT_NEXERA_ID_SIGNER);
-        rollbackSource =
-            currentSigner === kycSigner
-                ? 'Compilot NexeraIDSignerManager (rotation already applied, so the live read is not usable)'
-                : 'Compilot NexeraIDSignerManager (allow list reads zero, so the live read is not usable)';
     }
-    console.log(`\nRollback target: ${rollbackSigner}   [${rollbackSource}]`);
+    const rollback = rollbackTarget({
+        locked: lockedChain !== undefined,
+        current: currentSigner,
+        target: kycSigner,
+        override,
+        legacySigner: hre.ethers.getAddress(COMPILOT_NEXERA_ID_SIGNER),
+    });
+    console.log(
+        rollback
+            ? `\nRollback target: ${rollback.signer}   [${rollback.source}]`
+            : '\nRollback target: none (this stack has no earlier signer); no rollback batch is written.',
+    );
 
     // --- Calldata --------------------------------------------------------------
     // Printed so the operator can diff it against what the Safe UI decodes.
     const iface = new hre.ethers.Interface(['function setNexeraIDSigner(address signer_)']);
     const rotateCalldata = iface.encodeFunctionData('setNexeraIDSigner', [kycSigner]);
-    const rollbackCalldata = iface.encodeFunctionData('setNexeraIDSigner', [rollbackSigner]);
     console.log('\n--- Calldata (verify against the Safe UI before signing) ---');
     console.log(`  rotate   -> ${allowList}`);
     console.log(`             ${rotateCalldata}`);
-    console.log(`  rollback -> ${allowList}`);
-    console.log(`             ${rollbackCalldata}`);
+    if (rollback) {
+        console.log(`  rollback -> ${allowList}`);
+        console.log(`             ${iface.encodeFunctionData('setNexeraIDSigner', [rollback.signer])}`);
+    }
 
     // --- Write batches ---------------------------------------------------------
     fs.mkdirSync(BATCH_OUTPUT_DIR, { recursive: true });
@@ -289,39 +289,41 @@ async function main() {
             'against the old signer stop being accepted the moment this executes. Drain the in-flight',
             'window (bounded by blockExpiration, ~300 blocks / ~10 min) before executing.',
             '',
-            'Rollback: see the matching *-kyc-signer-rollback.json batch.',
+            rollback
+                ? 'Rollback: see the matching *-kyc-signer-rollback.json batch.'
+                : 'No rollback batch: the allow list has no earlier signer to restore.',
         ].join('\n'),
         allowList,
         signer: kycSigner,
     });
 
-    const rollbackBatch = buildBatch({
+    const rollbackBatch = rollback && buildBatch({
         chainId: configuredChainId,
         name: `${networkName}: KYC signer rotation ROLLBACK`,
         description: [
-            `KasuAllowList.setNexeraIDSigner(${rollbackSigner})`,
+            `KasuAllowList.setNexeraIDSigner(${rollback.signer})`,
             '',
             'ROLLBACK ONLY — undoes the matching *-kyc-signer-rotate.json batch by restoring the',
-            `previous signer (${rollbackSource}).`,
+            `previous signer (${rollback.source}).`,
             '',
             `  Allow list:      ${allowList}`,
-            `  Signer restored: ${rollbackSigner}`,
+            `  Signer restored: ${rollback.signer}`,
             '',
             'Executing this re-breaks any signature minted against KasuKycSigner, so the frontends must',
             'be moved back onto the old signer path in the same window.',
         ].join('\n'),
         allowList,
-        signer: rollbackSigner,
+        signer: rollback.signer,
     });
 
     const rotatePath = path.join(BATCH_OUTPUT_DIR, `${networkName}-kyc-signer-rotate.json`);
     const rollbackPath = path.join(BATCH_OUTPUT_DIR, `${networkName}-kyc-signer-rollback.json`);
     fs.writeFileSync(rotatePath, `${JSON.stringify(rotateBatch, null, 2)}\n`);
-    fs.writeFileSync(rollbackPath, `${JSON.stringify(rollbackBatch, null, 2)}\n`);
+    if (rollbackBatch) fs.writeFileSync(rollbackPath, `${JSON.stringify(rollbackBatch, null, 2)}\n`);
 
     console.log('\n--- Safe batches written ---');
     console.log(`  rotate:   ${path.relative(process.cwd(), rotatePath)}`);
-    console.log(`  rollback: ${path.relative(process.cwd(), rollbackPath)}`);
+    console.log(`  rollback: ${rollbackBatch ? path.relative(process.cwd(), rollbackPath) : 'none'}`);
     console.log('\nUpload the rotate batch to https://app.safe.global Transaction Builder from the Safe holding');
     console.log('ROLE_KASU_ADMIN. Do NOT execute until the frontends are on the backend signer.');
     console.log('See scripts/deploy/README-kyc-signer.md for the full ordering.\n');

@@ -20,12 +20,14 @@ export type Variant = 'full' | 'lite';
 
 /**
  * The live deployments. Plume is retired and never targeted. `base-eurc` (Lite, EURC on Base) was deployed after the
- * 2026-11 batch, already at its code: it is listed so later upgrade cycles include it.
+ * 2026-11 batch, already at its code: it is listed so later upgrade cycles include it. `base-usdt` (Lite, USDT on Base)
+ * is prepared on the same terms.
  */
 export const DEPLOYMENTS: Record<string, { variant: Variant; label: string }> =
     {
         base: { variant: 'full', label: 'Base' },
         'base-eurc': { variant: 'lite', label: 'Base EURC' },
+        'base-usdt': { variant: 'lite', label: 'Base USDT' },
         xdc: { variant: 'lite', label: 'XDC AUDD' },
         'xdc-usdc': { variant: 'lite', label: 'XDC USDC' },
     };

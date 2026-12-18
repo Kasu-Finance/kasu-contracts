@@ -203,6 +203,9 @@ DEPLOYER_ADDRESS=0x...
 
 If neither is set, deployer-specific checks will be skipped (but multisig validation will still run).
 
+On base-eurc and base-usdt neither is needed: the deployer is `expectedDeployer` from chains.ts, and `LENDING_POOL_ADDRESSES`
+is refused (list pools in chains.ts).
+
 ## Expected Output
 
 ### Success Example

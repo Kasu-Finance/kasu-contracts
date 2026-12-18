@@ -12,7 +12,7 @@
  *   npx hardhat --network base-eurc run scripts/admin/epochGate.ts
  * Env:
  *   EPOCH_REFERENCE_NETWORK  address book of the reference (default: the network's epochReferenceNetwork in
- *                            chains.ts, else base). Must be on the same chain id.
+ *                            chains.ts, else base). Must be on the same chain id. Refused on a locked network.
  *
  * deploy_3 and pool creation run the same gate in-process (scripts/_utils/epochGateLib.ts) and abort on failure.
  */
@@ -23,7 +23,7 @@ import { runEpochGate } from '../_utils/epochGateLib';
 async function main() {
     const network = hre.network.name;
     const reference =
-        process.env.EPOCH_REFERENCE_NETWORK ?? getChainConfig(network).epochReferenceNetwork ?? 'base';
+        process.env.EPOCH_REFERENCE_NETWORK || (getChainConfig(network).epochReferenceNetwork ?? 'base');
     if (!(await runEpochGate(hre.ethers.provider, network, reference))) process.exitCode = 1;
 }
 

@@ -4,7 +4,8 @@
  * Reads both stacks' SystemVariables at ONE block of the node behind the network (they share the chain) and compares
  * currentEpochNumber, nextEpochStartTimestamp, epochStartTimestamp(0), epochDuration, clearingPeriodLength,
  * isClearingTime. Also reads the stack's protocol fee receiver and fails when the asset (Circle FiatToken) has
- * blacklisted it: fee payment in clearing is strict, a blocked receiver stops every clearing.
+ * blacklisted it: fee payment in clearing is strict, a blocked receiver stops every clearing. chains.ts says whether the
+ * asset has a blacklist (`assetHasBlacklist`); the gate fails when the chain answers otherwise.
  * Sends nothing.
  */
 import { Contract, Provider } from 'ethers';
@@ -52,7 +53,19 @@ function utc(v: string): string {
     return /^\d{9,10}$/.test(v) ? ` (${new Date(Number(v) * 1000).toISOString().replace('.000Z', 'Z')})` : '';
 }
 
-/** Is `who` blacklisted on the asset? undefined when the asset has no isBlacklisted (not a FiatToken). */
+/**
+ * The contract reverted without any data: what a call to a function that does not exist gives. A revert with a reason,
+ * an RPC error, a rate limit or a timeout is not one.
+ */
+export function isEmptyRevert(e: unknown): boolean {
+    type RpcError = { message?: unknown; data?: unknown; error?: unknown; info?: { error?: unknown } };
+    const err = e as RpcError;
+    return [err, err?.error as RpcError, err?.info?.error as RpcError].some(
+        (x) => x?.message === 'execution reverted' && (x.data === undefined || x.data === null || x.data === '0x'),
+    );
+}
+
+/** Is `who` blacklisted on the asset? undefined when the asset has no isBlacklisted. Any other failure is thrown. */
 export async function assetBlacklisted(
     provider: Provider,
     asset: string,
@@ -61,8 +74,9 @@ export async function assetBlacklisted(
 ): Promise<boolean | undefined> {
     try {
         return Boolean(await new Contract(asset, BLACKLIST_ABI, provider).isBlacklisted(who, { blockTag }));
-    } catch {
-        return undefined;
+    } catch (e) {
+        if (isEmptyRevert(e)) return undefined;
+        throw e;
     }
 }
 
@@ -95,11 +109,15 @@ export async function runEpochGate(provider: Provider, network: string, referenc
 
     // fee receiver on this stack's asset
     const asset: string | undefined = book(network)?.USDC?.address;
+    if (!asset) throw new Error(`no USDC (the asset) in the ${network} address book`);
     const sv = new Contract(svAddress(network), SV_ABI, provider);
     const receiver: string = await sv.protocolFeeReceiver({ blockTag });
-    const blocked = asset ? await assetBlacklisted(provider, asset, receiver, blockTag) : undefined;
+    const blocked = await assetBlacklisted(provider, asset, receiver, blockTag);
     const label = blocked === undefined ? 'n/a (asset has no blacklist)' : blocked ? 'BLACKLISTED' : 'not blacklisted';
     console.log(`  ${blocked ? 'FAIL' : 'ok  '} ${'feeReceiver on asset'.padEnd(24)}${receiver} ${label}`);
+    const expected = getChainConfig(network).assetHasBlacklist;
+    if (expected !== undefined && expected !== (blocked !== undefined))
+        problems.push(`chains.ts says the asset ${asset} ${expected ? 'has a' : 'has no'} blacklist, the chain says otherwise`);
     if (blocked) problems.push(`the protocol fee receiver ${receiver} is blacklisted on the asset ${asset}`);
 
     if (problems.length > 0) {
@@ -111,7 +129,8 @@ export async function runEpochGate(provider: Provider, network: string, referenc
         console.error('!'.repeat(72));
         return false;
     }
-    console.log(`\nEPOCH GATE PASSED: same epoch number and start times as ${reference}, to the second; fee receiver not blacklisted.`);
+    const feeReceiver = blocked === undefined ? 'the asset has no blacklist' : 'fee receiver not blacklisted';
+    console.log(`\nEPOCH GATE PASSED: same epoch number and start times as ${reference}, to the second; ${feeReceiver}.`);
     return true;
 }
 

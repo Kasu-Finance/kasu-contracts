@@ -40,6 +40,7 @@
 import fs from 'fs';
 import path from 'path';
 import hre from 'hardhat';
+import { CHAIN_CONFIGS, getChainConfig } from '../../_config/chains';
 import { getDeploymentFilePath } from '../../_utils/deploymentFileFactory';
 import {
     ADMIN_SLOT,
@@ -191,7 +192,10 @@ async function main() {
         fail('NEW_USER_MANAGER_IMPL not set');
     const newTrancheImpl =
         process.env.NEW_TRANCHE_IMPL ?? fail('NEW_TRANCHE_IMPL not set');
-    const safe = process.env.KASU_MULTISIG ?? fail('KASU_MULTISIG not set');
+    // a locked network (base-eurc, base-usdt) takes the Safe from chains.ts and refuses the variable
+    const safe = CHAIN_CONFIGS[network]?.expectedDeployer
+        ? getChainConfig(network).kasuMultisig
+        : process.env.KASU_MULTISIG ?? fail('KASU_MULTISIG not set');
     const simulationUrl =
         process.env.SIMULATION_RPC_URL ??
         fail('SIMULATION_RPC_URL not set (a local fork)');

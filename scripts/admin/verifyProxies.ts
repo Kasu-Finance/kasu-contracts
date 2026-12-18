@@ -7,11 +7,19 @@
  *
  * The script reads proxy addresses from .openzeppelin/{network}-addresses.json
  * and verifies them using the Standard JSON Input from @openzeppelin/upgrades-core.
+ *
+ * base-eurc and base-usdt: every TransparentProxy of the book, with the constructor arguments taken from its creation
+ * transaction. DRY_RUN=true prints the arguments and submits nothing (any network).
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 import hre from 'hardhat';
+import { getDeploymentFilePath } from '../_utils/deploymentFileFactory';
+import { CHAIN_CONFIGS as KASU_CHAINS } from '../_config/chains';
+import { bookEntries, creationArgs, creationCodeOf, describeArgs } from '../_utils/creationArgs';
+
+const CONTRACT_NAME = '@openzeppelin/contracts/proxy/transparent/TransparentUpgradeableProxy.sol:TransparentUpgradeableProxy';
 
 // Chain configurations for Etherscan V2 API
 const CHAIN_CONFIGS: Record<number, { apiUrl: string; name: string }> = {
@@ -24,6 +32,8 @@ interface ProxyInfo {
     name: string;
     proxy: string;
     implementation: string;
+    /** Locked networks: read from the creation transaction. */
+    constructorArgs?: string;
 }
 
 // Generate ABI-encoded constructor arguments
@@ -91,6 +101,19 @@ async function getProxiesFromDeployment(network: string): Promise<{ proxies: Pro
     return { proxies, deployer };
 }
 
+/** base-eurc, base-usdt: the book's entries are objects, and the proxies have init data in their arguments. */
+async function getProxiesFromCreation(network: string, buildInfo: any): Promise<ProxyInfo[]> {
+    const book = JSON.parse(fs.readFileSync(getDeploymentFilePath(network).filePath, 'utf-8'));
+    const code = creationCodeOf(buildInfo, CONTRACT_NAME);
+    const proxies: ProxyInfo[] = [];
+    for (const e of bookEntries(book, 'TransparentProxy')) {
+        const args = await creationArgs(hre.ethers.provider, 'TransparentUpgradeableProxy', e.address, book.startBlock, code);
+        console.log([`${e.name} proxy ${e.address}`, ...describeArgs('TransparentUpgradeableProxy', args)].join('\n'));
+        proxies.push({ name: e.name, proxy: e.address, implementation: args.values[0], constructorArgs: args.encoded });
+    }
+    return proxies;
+}
+
 async function checkVerificationStatus(apiUrl: string, apiKey: string, guid: string): Promise<{ status: string; result: string }> {
     const params = new URLSearchParams({
         module: 'contract',
@@ -123,7 +146,7 @@ async function verifyContract(
     formData.append('codeformat', 'solidity-standard-json-input');
     formData.append('sourceCode', JSON.stringify(standardJsonInput));
     formData.append('contractaddress', proxyAddress);
-    formData.append('contractname', '@openzeppelin/contracts/proxy/transparent/TransparentUpgradeableProxy.sol:TransparentUpgradeableProxy');
+    formData.append('contractname', CONTRACT_NAME);
     formData.append('compilerversion', 'v0.8.29+commit.ab55807c');
     formData.append('constructorArguements', constructorArgs);
 
@@ -209,17 +232,29 @@ async function main() {
     console.log('Loaded Standard JSON Input from @openzeppelin/upgrades-core\n');
 
     // Get proxies from deployment file
-    const { proxies, deployer } = await getProxiesFromDeployment(network);
-    console.log(`Found ${proxies.length} proxy contracts to verify`);
-    console.log(`Deployer (initialOwner): ${deployer}\n`);
+    let proxies: ProxyInfo[];
+    let deployer = '';
+    if (KASU_CHAINS[network]?.expectedDeployer) {
+        proxies = await getProxiesFromCreation(network, buildInfo);
+        console.log(`Found ${proxies.length} proxy contracts to verify\n`);
+    } else {
+        ({ proxies, deployer } = await getProxiesFromDeployment(network));
+        console.log(`Found ${proxies.length} proxy contracts to verify`);
+        console.log(`Deployer (initialOwner): ${deployer}\n`);
+    }
+    if (process.env.DRY_RUN === 'true') {
+        for (const p of proxies) console.log(`${p.name} ${p.proxy} ${p.constructorArgs ?? encodeConstructorArgs(p.implementation, deployer)}`);
+        console.log(`\nDRY RUN: ${proxies.length} proxies, nothing submitted`);
+        return;
+    }
 
     const results: { name: string; proxy: string; success: boolean; error?: string }[] = [];
 
-    for (const { name, proxy, implementation } of proxies) {
+    for (const { name, proxy, implementation, constructorArgs: created } of proxies) {
         console.log(`Verifying ${name} proxy: ${proxy}`);
         console.log(`  Implementation: ${implementation}`);
 
-        const constructorArgs = encodeConstructorArgs(implementation, deployer);
+        const constructorArgs = created ?? encodeConstructorArgs(implementation, deployer);
 
         try {
             const guid = await verifyContract(
@@ -269,4 +304,7 @@ async function main() {
     }
 }
 
-main().catch(console.error);
+main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+});

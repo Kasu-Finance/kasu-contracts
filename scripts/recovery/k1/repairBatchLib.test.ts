@@ -193,6 +193,10 @@ test('item 1: contract per chain', () => {
         expectedUserManagerContract('base-eurc'),
         'UserManagerLite',
     );
+    assert.strictEqual(
+        expectedUserManagerContract('base-usdt'),
+        'UserManagerLite',
+    );
     assert.throws(() => expectedUserManagerContract('plume'));
 });
 

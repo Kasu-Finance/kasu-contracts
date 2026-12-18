@@ -4,6 +4,10 @@
  * This configuration is extensible - add new chains as needed.
  * All addresses should be checksummed.
  */
+import { assertNoOverrides } from './lockedNetwork';
+
+/** Public address of the KMS key behind every deployment's KasuKycSigner. */
+export const KYC_KMS_ADDRESS = '0xe99a7ec33cef5b09db5e7af9a9b0a648660244f6';
 
 export interface ChainConfig {
     /** Human-readable chain name */
@@ -47,6 +51,7 @@ export interface ChainConfig {
      * The only EOA allowed to sign deployment transactions on this network, as deployer AND admin. When set, every
      * script that gets signers through getAccounts prints deployer/admin and refuses to go on unless both equal it
      * (scripts/_utils/deployerGuard.ts). Optional EXPECTED_DEPLOYER in the network's env file must agree.
+     * It also locks the network: no environment variable overrides this config (scripts/_config/lockedNetwork.ts).
      */
     expectedDeployer?: string;
     /**
@@ -54,6 +59,11 @@ export interface ChainConfig {
      * When set, deploy_3 and pool creation run the epoch gate in-process and abort on any difference.
      */
     epochReferenceNetwork?: string;
+    /**
+     * Whether the asset can blacklist an account (`isBlacklisted`, Circle FiatToken). Set on every network with an
+     * `epochReferenceNetwork`: the epoch gate fails when the chain answers otherwise.
+     */
+    assetHasBlacklist?: boolean;
 }
 
 /**
@@ -175,6 +185,34 @@ export const CHAIN_CONFIGS: Record<string, ChainConfig> = {
         // The owner's deployer (deployed the Base 2026-11 implementations and the Base KasuKycSigner).
         expectedDeployer: '0x2e202f7A4D5F670D76921aA44B94940bAa87d8F9',
         epochReferenceNetwork: 'base',
+        assetHasBlacklist: true,
+    },
+
+    // Base (USDT) — third deployment on Base, prepared but not deployed: the same Lite stack as base-eurc with another
+    // asset. Runbook: ops/plans/usdt-chain-runbook.md in the workspace repo.
+    'base-usdt': {
+        name: 'Base Mainnet (USDT)',
+        chainId: 8453,
+        deploymentMode: 'lite',
+        wrappedNativeAddress: '0x4200000000000000000000000000000000000006',
+        // Owner ruling 2026-12-17: this token. The ONLY place its address is configured (test/scripts/poolBatch.test.ts
+        // checks it). Known property: USDT bridged from Ethereum through the Base standard bridge (OptimismMintableERC20,
+        // 6 decimals), not issued by Tether; not upgradeable, no blacklist, no pause, no permit.
+        usdcAddress: '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2',
+        nexeraIdSigner: '0x000000000000000000000000000000000000dEaD', // placeholder, see base-eurc
+        kasuMultisig: '0xC3128d734563E0d034d3ea177129657408C09D35', // same Kasu Safe as Base USDC
+        poolManagerMultisig: '0x39905d92Fc61643546D0940F97E5B5D0C0FB69F2', // same as Base USDC
+        poolAdminMultisig: '0x7adf999af5E0617257014C94888cf98c4584E5E9', // same as Base USDC
+        protocolFeeClaimer: '0xb925f1ecDAef927C88Ec69E5bdE779516DDdFF28',
+        protocolFeeReceiver: '0xb925f1ecDAef927C88Ec69E5bdE779516DDdFF28', // receives fees in USDT
+        lendingPoolAddresses: [], // none yet
+        revokedAdminAddresses: [], // deployer checked separately (DEPLOYER_ADDRESS)
+        isTestnet: false,
+        tenderlySupported: true,
+        initialEpochStartTimestamp: 1717653600, // canonical anchor, aligned as on base-eurc (alignEpochAnchor.ts)
+        expectedDeployer: '0x2e202f7A4D5F670D76921aA44B94940bAa87d8F9', // the owner's deployer, as base-eurc
+        epochReferenceNetwork: 'base',
+        assetHasBlacklist: false,
     },
 
     // XDC Network
@@ -258,9 +296,12 @@ export const CHAIN_CONFIGS: Record<string, ChainConfig> = {
 /**
  * Get chain configuration for a network.
  * Falls back to env variables if chain is not in known configs.
+ * A locked network (`expectedDeployer`) is returned exactly as written above; an override in the environment is refused.
  */
 export function getChainConfig(networkName: string): ChainConfig {
     const config = CHAIN_CONFIGS[networkName];
+    assertLockedNetworkClean(networkName);
+    if (config?.expectedDeployer) return { ...config };
 
     if (config) {
         // Parse lending pool addresses from env if provided (comma-separated)
@@ -270,7 +311,7 @@ export function getChainConfig(networkName: string): ChainConfig {
 
         return {
             ...config,
-            // Allow env overrides for any chain (except deploymentMode and protocolFeeReceiver)
+            // Allow env overrides for any chain that is not locked (except deploymentMode and protocolFeeReceiver)
             wrappedNativeAddress: process.env.WRAPPED_NATIVE_ADDRESS || config.wrappedNativeAddress,
             usdcAddress: process.env.USDC_ADDRESS || config.usdcAddress,
             nexeraIdSigner: process.env.NEXERA_ID_SIGNER || config.nexeraIdSigner,
@@ -325,6 +366,12 @@ export function getChainConfig(networkName: string): ChainConfig {
         isTestnet: process.env.IS_TESTNET === 'true',
         tenderlySupported: false, // Unknown chains default to no Tenderly support
     };
+}
+
+/** Refuses environment overrides on a locked network (`expectedDeployer`); does nothing on any other. */
+export function assertLockedNetworkClean(networkName: string, env: NodeJS.ProcessEnv = process.env): void {
+    const config = CHAIN_CONFIGS[networkName];
+    if (config?.expectedDeployer) assertNoOverrides(networkName, config, env);
 }
 
 function localDeploymentMode(fallback: 'full' | 'lite'): 'full' | 'lite' {
