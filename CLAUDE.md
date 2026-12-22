@@ -299,7 +299,7 @@ Test naming convention: `test_<feature>_<scenario>`
 
 ## Networks
 
-Configured networks: localhost, hardhat, base-sepolia, base (mainnet, USDC), base-eurc (mainnet, EURC; deployed 2026-12-22), base-usdt (mainnet, USDT; not deployed), xdc (AUDD), xdc-usdc, plume (retired)
+Configured networks: localhost, hardhat, base-sepolia, base (mainnet, USDC), base-eurc (mainnet, EURC; deployed 2026-12-22), base-usdt (mainnet, USDT; deployed 2026-12-22, not in the apps), xdc (AUDD), xdc-usdc, plume (retired)
 
 ## Tax Report Generation
 
@@ -531,7 +531,9 @@ plan skips it; the XDC books still list one from the older script).
 ### Base USDT Deployment Status
 
 The same Lite stack on Base with USDT, network name `base-usdt`, same Safes, deployer, epoch anchor and 19 contracts as
-`base-eurc`. Status: **not deployed** — chain preparation only; nothing in the subgraph, SDK, backend or UI. The token is
+`base-eurc`. Status: **deployed 2026-12-22** from block 73730800, owned by the
+Kasu Safe, addresses in `.openzeppelin/base-usdt-addresses.json`. No pools; chain preparation only: nothing in the
+subgraph, SDK, backend or UI. The token is
 Ethereum USDT bridged by the Base standard bridge (OptimismMintableERC20: not upgradeable, no blacklist, pause or
 permit), **not issued by Tether on Base**; the owner chose it knowing that (2026-12-17). Its address is configured only
 in `chains.ts`; after any change there, run the rehearsal again. Token checks:
