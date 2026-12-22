@@ -1,0 +1,88 @@
+{
+    "pools": [
+        {
+            "poolName": "Taxation Funding - Diversified Businesses",
+            "poolSymbol": "APXTXP",
+            "targetExcessLiquidityPercentage": "0",
+            "minExcessLiquidityPercentage": "0",
+            "tranches": [
+                {
+                    "ratio": "1500",
+                    "interestRate": "3818238832525632",
+                    "minDepositAmount": "500000000",
+                    "maxDepositAmount": "200000000000"
+                },
+                {
+                    "ratio": "7900",
+                    "interestRate": "2848512117642700",
+                    "minDepositAmount": "5000000",
+                    "maxDepositAmount": "1000000000000"
+                },
+                {
+                    "ratio": "600",
+                    "interestRate": "2514306399607150",
+                    "minDepositAmount": "1000000000",
+                    "maxDepositAmount": "1000000000000"
+                }
+            ],
+            "drawRecipient": "0x39905d92Fc61643546D0940F97E5B5D0C0FB69F2",
+            "desiredDrawAmount": "0"
+        },
+        {
+            "poolName": "Professional Fee Funding - Accounting Firms",
+            "poolSymbol": "APXPFF",
+            "targetExcessLiquidityPercentage": "0",
+            "minExcessLiquidityPercentage": "0",
+            "tranches": [
+                {
+                    "ratio": "0",
+                    "interestRate": "2848512117642616",
+                    "minDepositAmount": "0",
+                    "maxDepositAmount": "0"
+                },
+                {
+                    "ratio": "10000",
+                    "interestRate": "2514306399607150",
+                    "minDepositAmount": "500000000",
+                    "maxDepositAmount": "100000000000"
+                },
+                {
+                    "ratio": "0",
+                    "interestRate": "2174299580426810",
+                    "minDepositAmount": "0",
+                    "maxDepositAmount": "0"
+                }
+            ],
+            "drawRecipient": "0x39905d92Fc61643546D0940F97E5B5D0C0FB69F2",
+            "desiredDrawAmount": "0"
+        },
+        {
+            "poolName": "Whole Ledger Funding – Professional Services Firms",
+            "poolSymbol": "APXWLF",
+            "targetExcessLiquidityPercentage": "0",
+            "minExcessLiquidityPercentage": "0",
+            "tranches": [
+                {
+                    "ratio": "0",
+                    "interestRate": "3500296303690090",
+                    "minDepositAmount": "0",
+                    "maxDepositAmount": "0"
+                },
+                {
+                    "ratio": "10000",
+                    "interestRate": "2514306399607150",
+                    "minDepositAmount": "500000000",
+                    "maxDepositAmount": "1000000000000"
+                },
+                {
+                    "ratio": "0",
+                    "interestRate": "2174299580426810",
+                    "minDepositAmount": "0",
+                    "maxDepositAmount": "0"
+                }
+            ],
+            "drawRecipient": "0x39905d92Fc61643546D0940F97E5B5D0C0FB69F2",
+            "desiredDrawAmount": "0"
+        }
+    ]
+}

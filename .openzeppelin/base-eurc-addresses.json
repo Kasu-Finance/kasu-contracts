@@ -1,0 +1,125 @@
+{
+    "network": "base-eurc",
+    "startBlock": 73717997,
+    "deployment": {
+        "status": "complete",
+        "deployer": "0x2e202f7A4D5F670D76921aA44B94940bAa87d8F9",
+        "firstNonce": 33
+    },
+    "USDC": {
+        "address": "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42",
+        "startBlock": 73717997
+    },
+    "KSULocking": {
+        "address": "0xCc83fFD9bF7E0151495a05a7dB31075194333373",
+        "implementation": "0x57ae27421a28999Ea5679b9a7EaC4183e78fd503",
+        "startBlock": 73717997,
+        "proxyType": "TransparentProxy"
+    },
+    "KsuPrice": {
+        "address": "0xDd5c0B636175Ad8d3131B023CB0BBDC9035B60fd",
+        "implementation": "0x7cc1434EfA50301Fdd56B7c5c6fF7e30Dc20C55c",
+        "startBlock": 73717997,
+        "proxyType": "TransparentProxy"
+    },
+    "SystemVariables": {
+        "address": "0xf9351619a6127eA0Ee5F04B8065B770c001571ED",
+        "implementation": "0xCCB4156964377CF36441f3775A2A800dbeCB8094",
+        "startBlock": 73717997,
+        "proxyType": "TransparentProxy"
+    },
+    "FixedTermDeposit": {
+        "address": "0x4e461D54F646BB00a4d85d9C8dCb3C3d19df9325",
+        "implementation": "0xb2C75c8ACD72cc9D38D1dA50173F69360d67f10F",
+        "startBlock": 73717997,
+        "proxyType": "TransparentProxy"
+    },
+    "UserLoyaltyRewards": {
+        "address": "0xA692A9470fda24ff3C9FD36656854E9258Bf8842",
+        "implementation": "0xC1dC1cA9d4B5A61f4aab746fCE76b7453894b692",
+        "startBlock": 73717997,
+        "proxyType": "TransparentProxy"
+    },
+    "Swapper": {
+        "address": "0xB5f474A6d8c89882E122E2803157379dCa1F84cB",
+        "implementation": "0x99c554aE44acF76Cc598a73cD96CfF96c9690522",
+        "startBlock": 73717997,
+        "proxyType": "TransparentProxy"
+    },
+    "LendingPoolManager": {
+        "address": "0xC82da05925F9a860224aa1B86feA3798DE4eC33c",
+        "implementation": "0xAA75f04bb4E727B428a6C2a71Ee8f51d09281D53",
+        "startBlock": 73717997,
+        "proxyType": "TransparentProxy"
+    },
+    "KasuController": {
+        "address": "0xf71992bA29F2E21Cef49EA1B0b7c7A2aC2fd3439",
+        "implementation": "0xb767353D7B4797D199739793D809Cf96bc77dea9",
+        "startBlock": 73717997,
+        "proxyType": "TransparentProxy"
+    },
+    "UserManager": {
+        "address": "0x097442eB446759d54eDb5d01a4cdd5988A233c8B",
+        "implementation": "0xEb3BBD7DB6AF2dA7179c78B6B8Df65B011104dF6",
+        "startBlock": 73717997,
+        "proxyType": "TransparentProxy"
+    },
+    "FeeManager": {
+        "address": "0xecb9E602E7930d9492E522084DaCBCBb5d9D9Ee9",
+        "implementation": "0x2a689bAA1E13081C62bAF2FD41eaF79c3CE37186",
+        "startBlock": 73717997,
+        "proxyType": "TransparentProxy"
+    },
+    "KasuAllowList": {
+        "address": "0xf1002BC2e64d8A4914b7c4cB279C330aC996c46B",
+        "implementation": "0x1bfCf0642c0B6DA4Cd3cae79e7D34E833cdF78f4",
+        "startBlock": 73717997,
+        "proxyType": "TransparentProxy"
+    },
+    "ClearingCoordinator": {
+        "address": "0xcB66bD3b892975021189c5400a2676682407fCE2",
+        "implementation": "0x213DF952cc3A07355544b37fb049E1cce1327775",
+        "startBlock": 73717997,
+        "proxyType": "TransparentProxy"
+    },
+    "AcceptedRequestsCalculation": {
+        "address": "0x74BeDB4f347144878e843A9a43204e61f3305B63",
+        "implementation": "0x1e69dd53B1224ea012086ddA11F9B4A23B58bd0E",
+        "startBlock": 73717997,
+        "proxyType": "TransparentProxy"
+    },
+    "LendingPool": {
+        "address": "0x9dde8de3e0A20290D21D6DE5405126608d161f9c",
+        "implementation": "0x8C7877f64a3b03f5dd33835dAF33B5564Ca839c1",
+        "startBlock": 73717997,
+        "proxyType": "BeaconProxy"
+    },
+    "PendingPool": {
+        "address": "0x15D747C1B68D1eF2D7E474B8DE073d0fD6379D70",
+        "implementation": "0x74A863a89c21eE764BeF3C18Ee7deE2167c7C993",
+        "startBlock": 73717997,
+        "proxyType": "BeaconProxy"
+    },
+    "LendingPoolTranche": {
+        "address": "0xE2792C91f57Dc0055346ca77F7a7778BfD48BC8A",
+        "implementation": "0xe1F85EC9616835563FDCDeF501e2420ccd1647A3",
+        "startBlock": 73717997,
+        "proxyType": "BeaconProxy"
+    },
+    "LendingPoolFactory": {
+        "address": "0x5cA37a216766470Bc4D05676eaE1008d129e1ab5",
+        "implementation": "0x7b962592F823B3eB59A1268B152003bD90941211",
+        "startBlock": 73717997,
+        "proxyType": "TransparentProxy"
+    },
+    "KasuPoolExternalTVL": {
+        "address": "0xeC234CC14786579cfF5BD6F25AA225cb0dc44D3b",
+        "implementation": "0x3C670B5421e591Ea8cE6018385a700d6c88C86ff",
+        "startBlock": 73717997,
+        "proxyType": "TransparentProxy"
+    },
+    "KasuKycSigner": {
+        "address": "0x281dd336104Af1DBe205DC541517560E6d31174f",
+        "startBlock": 73726397
+    }
+}
