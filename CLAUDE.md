@@ -299,7 +299,7 @@ Test naming convention: `test_<feature>_<scenario>`
 
 ## Networks
 
-Configured networks: localhost, hardhat, base-sepolia, base (mainnet, USDC), base-eurc (mainnet, EURC), base-usdt (mainnet, USDT; not deployed), xdc (AUDD), xdc-usdc, plume (retired)
+Configured networks: localhost, hardhat, base-sepolia, base (mainnet, USDC), base-eurc (mainnet, EURC; deployed 2026-12-22), base-usdt (mainnet, USDT; not deployed), xdc (AUDD), xdc-usdc, plume (retired)
 
 ## Tax Report Generation
 
@@ -519,8 +519,11 @@ See `scripts/smokeTests/README.md` for full documentation.
 Lite stack on Base (chain 8453) with Circle EURC `0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42` (FiatTokenV2_2, the
 same implementation contract as Base USDC; EIP-712 domain name `EURC`, version `2`). Network name `base-eurc`, shares
 `BASE_RPC_URL` and the OZ manifest `.openzeppelin/base.json` with `base`; same Kasu, pool-admin and pool-manager Safes.
-**Every Safe batch must target the EURC `KasuController`, never the Base USDC or USDT one.** Status: **not deployed** —
-config and fork rehearsal only (`scripts/deploy/rehearseBaseEurc.ts`, `test/fork/BaseEurcTokenFork.t.sol`). Plan:
+**Every Safe batch must target the EURC `KasuController`, never the Base USDC or USDT one.** Status: **deployed 2026-12-22**
+from block 73717997, owned by the Kasu Safe, all contracts verified (epoch gate, smoke 94/94, bytecode 19/19). Addresses:
+`.openzeppelin/base-eurc-addresses.json`. **No pools yet:** the pool admin Safe signs
+`scripts/deploy/safe-batches/base-eurc-create-strategies.json` (batch A; terms in `base-eurc-pool-plan.json`, copied from
+the Base USDC pools), then batches B and C are built from the new addresses. Plan:
 `ops/plans/eurc-base-deployment.md`, runbook: `ops/plans/eurc-chain-runbook.md` (workspace repo).
 Lite on Base = 18 proxies/beacons from deploy_1 + `KasuKycSigner` = 19 contracts (no `KSULockBonus`: the Lite
 plan skips it; the XDC books still list one from the older script).
